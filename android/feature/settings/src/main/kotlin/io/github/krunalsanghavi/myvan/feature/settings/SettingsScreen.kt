@@ -63,7 +63,7 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsScreen(c: DeviceConfig, sync: SyncState, actions: SettingsActions, modifier: Modifier = Modifier) {
+fun SettingsScreen(c: DeviceConfig, sync: SyncState, actions: SettingsActions, modifier: Modifier = Modifier, version: String = "") {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -131,6 +131,9 @@ fun SettingsScreen(c: DeviceConfig, sync: SyncState, actions: SettingsActions, m
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedButton(onClick = actions.openBatterySettings, modifier = Modifier.heightIn(min = 48.dp)) { Text("Open MyVan's battery settings") }
+
+        // The app's own build, so the owner can tell test builds apart. (The Garage shows the web app's version.)
+        if (version.isNotEmpty()) Text("MyVan app version $version", style = MaterialTheme.typography.bodyMedium)
     }
 }
 
