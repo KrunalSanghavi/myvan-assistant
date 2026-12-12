@@ -50,6 +50,7 @@ import io.github.krunalsanghavi.myvan.feature.home.HomeViewModel
 import io.github.krunalsanghavi.myvan.feature.settings.SettingsActions
 import io.github.krunalsanghavi.myvan.feature.settings.SettingsScreen
 import io.github.krunalsanghavi.myvan.feature.settings.SettingsViewModel
+import io.github.krunalsanghavi.myvan.core.sync.SyncController
 import io.github.krunalsanghavi.myvan.service.logger.LoggerController
 import kotlinx.coroutines.flow.map
 
@@ -58,6 +59,9 @@ class MainActivity : ComponentActivity() {
 
     // Android's own pairing dialog: it scans, so the app needs no scanning or location permission.
     private val pairing = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
+
+    // Google's own sign-in screen for cloud sync (Play services).
+    private val googleSignIn = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { SyncController.finishSignIn(it.data) }
 
     private var afterPermissions: () -> Unit = {}
 
@@ -111,6 +115,8 @@ class MainActivity : ComponentActivity() {
             openBatterySettings = {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             },
+            signIn = { SyncController.signIn { googleSignIn.launch(IntentSenderRequest.Builder(it).build()) } },
+            sync = SyncController,
         )
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
@@ -140,7 +146,8 @@ class MainActivity : ComponentActivity() {
                         else -> {
                             val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(g.settings) } })
                             val config by vm.config.collectAsStateWithLifecycle()
-                            SettingsScreen(config, settings, Modifier.padding(pad))
+                            val sync by SyncController.state.collectAsStateWithLifecycle()
+                            SettingsScreen(config, sync, settings, Modifier.padding(pad))
                         }
                     }
                 }
@@ -167,6 +174,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        SyncController.soon()   // like the web app: sync when the app is opened
     }
 }
 

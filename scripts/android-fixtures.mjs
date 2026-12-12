@@ -1,7 +1,7 @@
 // Golden fixtures for the Android app (#85). Loads index.html in a browser, runs the real JS
-// (PARAMS decoders, parseMsgs, FIND_SAFE, demo.emulate, trackDrive/endDrive) and writes what it produced as JSON.
+// (PARAMS decoders, parseMsgs, FIND_SAFE, demo.emulate, trackDrive/endDrive, mergeSync/sealSync) and writes what it produced as JSON.
 // The Kotlin tests check that their ports give the same answers. Run `npm run fixtures` after
-// changing PARAMS, parseMsgs, FIND_SAFE, the demo van or drive recording; CI fails if the files are stale.
+// changing PARAMS, parseMsgs, FIND_SAFE, the demo van, drive recording or sync; CI fails if the files are stale.
 // Math.random and performance.now are replaced by a seeded generator and a fake clock, so the
 // output is the same on every run.
 import { chromium } from "@playwright/test";
@@ -13,13 +13,14 @@ const root = resolve(import.meta.dirname, "..");
 const OBD = resolve(root, "android/core/obd/src/test/resources/fixtures");
 const DEMO = resolve(root, "android/core/testing/src/main/resources/demo-van.json");
 const DRIVES = resolve(root, "android/core/domain/src/test/resources/fixtures");
+const SYNC = resolve(root, "android/core/sync/src/test/resources/fixtures");
 
 const browser = await chromium.launch({ channel: process.env.CI ? undefined : (process.env.PW_CHANNEL || "chrome") });
 const page = await browser.newPage();
 await page.goto(pathToFileURL(resolve(root, "index.html")).href);
 await page.waitForFunction(() => typeof PARAMS !== "undefined" && typeof demo !== "undefined");
 
-const out = await page.evaluate(() => {
+const out = await page.evaluate(async () => {
   // Seeded random (mulberry32) and a clock the script moves by hand.
   let seed = 85, clock = 0;
   Math.random = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -118,7 +119,29 @@ const out = await page.evaluate(() => {
   scenario("too short to keep", [...Array(100)].map((_, i) => ({ t: i * 1000, v: { rpm: i < 70 ? 800 : 0, speed: i < 70 ? 20 : 0, ect: 60, batt: 14 } })));
   Date.now = realNow;
 
-  return { pids, transcripts, findSafe, drives: drivesOut, demoVan: { source: "index.html demo.emulate(), seeded", periodSec: 70, init, series } };
+  // 6. Cloud sync: mergeSync on hand-made pairs, and sealed files (with and without a passphrase) for openSync.
+  // Random bytes and the header's time are fixed so the files are the same on every run.
+  const L1 = { data: { drives: [{ t: 1, dur: 200, km: 1.5 }, { t: 3, dur: 300, km: 2 }], fuelPrice: { v: 3.49, u: "gal" }, services: [{ id: "a", x: 1 }, { id: "b", x: 2 }], units: "us", vin: "5FNRL6H9XJB000001" },
+    mtimes: { drives: 10, fuelPrice: 50, services: 20, vin: 5 }, tomb: { z: 4 } };
+  const R1 = { data: { drives: [{ t: 2, dur: 250, partial: true, gapSec: 31 }, { t: 3, dur: 301, km: 2.1 }], fuelPrice: { v: 3.99, u: "gal" }, services: [{ id: "b", x: 3 }, { id: "c", x: 4 }],
+    "car.x1.drives": [{ t: 5, dur: 500 }], "note:abc": "hello", vin: "5FNRL6H9XJB000002", theme: "dark" }, mtimes: { drives: 30, fuelPrice: 40, services: 25, "car.x1.drives": 5, vin: 5 }, tomb: { a: 99, z: 2 } };
+  const empty = { data: {}, mtimes: {}, tomb: {} };
+  const many = { data: { drives: [...Array(410)].map((_, i) => ({ t: 1000 + i * 2, dur: 130 })) }, mtimes: { drives: 7 }, tomb: {} };
+  const many2 = { data: { drives: [...Array(5)].map((_, i) => ({ t: 1001 + i * 2, dur: 140 })) }, mtimes: { drives: 9 }, tomb: {} };
+  const merges = [[L1, R1], [R1, L1], [empty, R1], [L1, empty], [many, many2]].map(([L, R]) => ({ L, R, M: mergeSync(L, R) }));
+  const realRandom = crypto.getRandomValues.bind(crypto);
+  let rb = 7;
+  crypto.getRandomValues = a => { for (let i = 0; i < a.length; i++) a[i] = (rb = (rb * 73 + 41) % 256); return a; };
+  const fixHead = t => { const f = JSON.parse(t); f.updated = "2026-01-01T00:00:00.000Z"; f.appVersion = "fixture"; return JSON.stringify(f); };
+  const body = mergeSync(L1, R1);
+  const sealed = [
+    { pass: "", text: fixHead(await sealSync(body, "")), body },
+    { pass: "correct horse battery", text: fixHead(await sealSync(body, "correct horse battery")), body },
+  ];
+  crypto.getRandomValues = realRandom;
+  const sync = { syncable: syncable.toString().match(/\/(\^.*\$)\//)[1], merges, sealed, format: SYNC_FORMAT };
+
+  return { pids, transcripts, findSafe, drives: drivesOut, sync, demoVan: { source: "index.html demo.emulate(), seeded", periodSec: 70, init, series } };
 });
 await browser.close();
 
@@ -131,4 +154,5 @@ write(resolve(OBD, "transcripts.json"), out.transcripts);
 write(resolve(OBD, "find_safe.json"), out.findSafe);
 write(DEMO, out.demoVan);
 write(resolve(DRIVES, "drives.json"), out.drives);
+write(resolve(SYNC, "sync.json"), out.sync);
 console.log(`✓ fixtures: ${out.pids.length} PID decoders, ${out.transcripts.length} transcripts, ${out.findSafe.accept.length} + ${out.findSafe.reject.length} finder examples, ${out.drives.length} drives, demo van with ${Object.keys(out.demoVan.series).length} series`);

@@ -107,6 +107,8 @@ PR 1 and PR 2 do not depend on this test. PR 3 (auto-start and sleep) was meant 
   - It re-reads `headRevisionId` just before writing and merges again if it changed. The merge is idempotent, so a lost race heals on the next run.
 - **Sign-in:** Google's native `AuthorizationClient` with scope `drive.appdata`. Tokens renew silently, so the hourly popup goes away. Google blocks its sign-in page in WebViews, so the web flow cannot be reused.
 - **Bonus:** once sync works, drives logged by the Android app appear in the existing PWA on the laptop.
+- **As built (PR 4):** `:core:sync` holds the Kotlin `mergeSync`, `canon`, seal and open (golden fixtures from the JS, including files the JS sealed with a passphrase), the Drive appdata client and the worker. The van's drives live in the drive table as the JSON they arrived in; every other synced key passes through the `kv` table unchanged, so a laptop's service records and other cars survive a trip through the phone. Before writing, the worker re-reads the file's revision and merges again if another device wrote meanwhile. The passphrase is encrypted with an Android Keystore key. The host allowlist lives in `:core:sync` (`ApprovedHosts`) for now; `:core:network` arrives when a second module needs the network.
+- **One-time Google setup for the owner:** in the same Google Cloud project as the web client, create an OAuth client of type **Android** with package `io.github.krunalsanghavi.myvan` and the test key's SHA-1 `AE:1C:71:84:61:57:B0:A1:B9:AB:5F:A7:7E:BD:4A:07:15:CE:AB:42`. No client ID goes in the app: Google matches the package and certificate.
 
 ## 5. One owner of the adapter
 

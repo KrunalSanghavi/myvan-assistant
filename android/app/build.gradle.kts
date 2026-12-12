@@ -59,6 +59,7 @@ dependencies {
     implementation(project(":core:data"))
     implementation(project(":core:bluetooth"))
     implementation(project(":service:logger"))
+    implementation(project(":core:sync"))
     implementation(project(":feature:home"))
     implementation(project(":feature:drives"))
     implementation(project(":feature:settings"))

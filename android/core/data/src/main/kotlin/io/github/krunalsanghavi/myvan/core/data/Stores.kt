@@ -18,13 +18,16 @@ import kotlinx.serialization.json.Json
 
 private val json = Json { ignoreUnknownKeys = true; explicitNulls = true }
 
-class RoomDriveRepository(private val db: MyVanDatabase) : DriveRepository {
+/** [onAdded] runs after each new drive, so it can be synced soon. */
+class RoomDriveRepository(private val db: MyVanDatabase, private val onAdded: () -> Unit = {}) : DriveRepository {
     override val drives: Flow<List<DriveSummary>> = db.drives().all().map { rows ->
         rows.mapNotNull { runCatching { json.decodeFromString(DriveSummary.serializer(), it.json) }.getOrNull() }
     }
 
     override suspend fun add(drive: DriveSummary) {
         db.drives().put(DriveEntity(drive.t, json.encodeToString(DriveSummary.serializer(), drive)))
+        touchMtime(db, "drives", System.currentTimeMillis())
+        onAdded()
     }
 }
 
@@ -38,6 +41,18 @@ class RoomCheckpointStore(private val db: MyVanDatabase) : CheckpointStore {
 
     override suspend fun clear() = db.checkpoint().clear()
 }
+
+/** Notes when a synced key last changed on this phone (`syncTouch` in the web app). */
+suspend fun touchMtime(db: MyVanDatabase, key: String, at: Long) {
+    val row = db.kv().get(MTIMES_KEY)
+    val m = row?.let { runCatching { json.parseToJsonElement(it.json) as? kotlinx.serialization.json.JsonObject }.getOrNull() }.orEmpty().toMutableMap()
+    m[key] = kotlinx.serialization.json.JsonPrimitive(at)
+    db.kv().putAll(listOf(KvEntity(MTIMES_KEY, kotlinx.serialization.json.JsonObject(m).toString())))
+}
+
+/** Sync bookkeeping keys: never synced themselves, like `odxsync:` in the web app. */
+const val MTIMES_KEY = "odxsync:mtimes"
+const val TOMB_KEY = "odxsync:tomb"
 
 /** Settings that belong to this phone only (never in backups or sync), like the `odxdev:` keys in the web app. */
 class DeviceSettings(context: Context) : DeviceConfigStore {
