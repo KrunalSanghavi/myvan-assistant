@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The web app's gauge (icon-512.png) redrawn as a vector. Same 512 grid, so it sits in the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="512" android:viewportHeight="512">
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="24"
+        android:pathData="M125.5,296 A130.5,130.5 0 0 1 386.5,296" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="11"
+        android:pathData="M356,296 L375,296 M342.6,246 L359.1,236.5 M306,209.4 L315.5,192.9 M256,196 L256,177 M206,209.4 L196.5,192.9 M169.4,246 L152.9,236.5 M156,296 L137,296" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="18"
+        android:pathData="M256,296 L326.9,219.9" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M233,296 a23,23 0 1 0 46,0 a23,23 0 1 0 -46,0 Z" />
+</vector>
