@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's gauge, in white for the status bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="512" android:viewportHeight="512">
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="40"
+        android:pathData="M76,360 A180,180 0 0 1 436,360" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="36"
+        android:pathData="M256,360 L360,240" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M224,360 a32,32 0 1 0 64,0 a32,32 0 1 0 -64,0 Z" />
+</vector>

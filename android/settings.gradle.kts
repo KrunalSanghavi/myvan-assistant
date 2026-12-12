@@ -14,4 +14,9 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "myvan"
-include(":app", ":core:model", ":core:obd", ":core:testing")
+include(
+    ":app",
+    ":core:model", ":core:obd", ":core:testing", ":core:domain", ":core:data", ":core:bluetooth",
+    ":service:logger",
+    ":feature:home", ":feature:drives",
+)
