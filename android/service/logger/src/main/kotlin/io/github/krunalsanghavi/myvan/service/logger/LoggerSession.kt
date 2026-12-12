@@ -10,6 +10,7 @@ import io.github.krunalsanghavi.myvan.core.obd.AdapterLink
 import io.github.krunalsanghavi.myvan.core.obd.ByteTransport
 import io.github.krunalsanghavi.myvan.core.obd.NotAnElm327
 import io.github.krunalsanghavi.myvan.core.obd.Poller
+import io.github.krunalsanghavi.myvan.core.obd.SafeCommand
 import io.github.krunalsanghavi.myvan.core.obd.connectVan
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -26,6 +27,7 @@ enum class EndReason(val message: String) {
     ENGINE_OFF("The engine was off for 5 minutes, so recording stopped."),
     LOST("Couldn't reach the adapter for 5 minutes, so recording stopped. The drive so far is saved."),
     NOT_AN_ADAPTER("That Bluetooth device isn't an OBD adapter. Pick the adapter again."),
+    VAN_OFF("Started by itself, but the van didn't answer, so it stopped. It starts again next time the van does."),
     STOPPED("Recording stopped."),
 }
 
@@ -38,7 +40,10 @@ enum class EndReason(val message: String) {
  * - The drive stays open across drops; the missed time is counted as a gap. After [lostLimitMs]
  *   without the adapter, the drive is saved as it was last seen and the session ends.
  * - The drive in progress is checkpointed every [checkpointMs].
- * - The session ends after the engine has been off for [engineOffLimitMs].
+ * - The session ends after the engine has been off for [engineOffLimitMs], first putting the adapter to
+ *   sleep (`ATLP`) if [sleepAdapter] says so.
+ * - Started by a trigger ([autoStarted]) rather than the owner: if the van never answers within
+ *   [vanOffLimitMs], the van isn't really on, so the session ends quickly (section 3, "van-on check").
  *
  * @param persist false for the demo van: its drives are kept in memory only, as in the web app.
  */
@@ -54,6 +59,9 @@ class LoggerSession(
     private val engineOffLimitMs: Long = 300_000,
     private val checkpointMs: Long = 30_000,
     private val resetPauseMs: Long = 400,
+    private val autoStarted: Boolean = false,
+    private val vanOffLimitMs: Long = 60_000,
+    private val sleepAdapter: () -> Boolean = { false },
 ) {
     private val _state = MutableStateFlow(SessionState(status = SessionStatus.Connecting, demo = !persist))
     val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -68,6 +76,7 @@ class LoggerSession(
 
     /** Set when the van answered on the current connection; a later drop starts a fresh 5 minutes. */
     private var reachedVan = false
+    private var everReachedVan = false
 
     suspend fun run(): EndReason {
         if (persist) tracker.pending = checkpoints.load()
@@ -93,6 +102,7 @@ class LoggerSession(
                 }
                 val now = clock()
                 val since = lostSince ?: now.also { lostSince = it }
+                if (autoStarted && !everReachedVan && now - since > vanOffLimitMs) return EndReason.VAN_OFF
                 if (now - since > lostLimitMs) {
                     tracker.drive?.let { tracker.endDrive(it, it.lastSeen) }
                     flush()
@@ -119,6 +129,7 @@ class LoggerSession(
         try {
             val info = link.connectVan(resetPauseMs)
             reachedVan = true
+            everReachedVan = true
             var lastCp = clock()
             var engineOffSince: Long? = null
             setStatus(SessionStatus.WaitingForEngine)
@@ -139,6 +150,7 @@ class LoggerSession(
             }
             null   // the link stopped (timeouts, bus errors or a dropped connection)
         } catch (e: EngineOff) {
+            if (sleepAdapter()) runCatching { link.control(SafeCommand.at(SafeCommand.At.LOW_POWER)) }
             EndReason.ENGINE_OFF
         } catch (e: NotAnElm327) {
             EndReason.NOT_AN_ADAPTER

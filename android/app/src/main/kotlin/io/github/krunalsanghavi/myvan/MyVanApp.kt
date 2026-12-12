@@ -14,7 +14,11 @@ import io.github.krunalsanghavi.myvan.core.obd.ByteTransport
 import io.github.krunalsanghavi.myvan.core.testing.FakeVanTransport
 import io.github.krunalsanghavi.myvan.service.logger.LoggerController
 import io.github.krunalsanghavi.myvan.service.logger.LoggerDeps
+import io.github.krunalsanghavi.myvan.core.bluetooth.AdapterPairing
+import io.github.krunalsanghavi.myvan.core.domain.DeviceConfig
+import io.github.krunalsanghavi.myvan.service.logger.ChargingJob
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 
 /** Wires the app together by hand: a handful of singletons don't need a DI framework yet. */
 class AppGraph(private val context: Context) : LoggerDeps {
@@ -22,12 +26,20 @@ class AppGraph(private val context: Context) : LoggerDeps {
     override val drives: DriveRepository by lazy { RoomDriveRepository(db) }
     override val checkpoints: CheckpointStore by lazy { RoomCheckpointStore(db) }
     val settings by lazy { DeviceSettings(context) }
+    override val config: StateFlow<DeviceConfig> get() = settings.config
 
     override suspend fun connect(scope: CoroutineScope, attempt: Int, demo: Boolean): ByteTransport {
         if (demo) return FakeVanTransport(scope, System::currentTimeMillis)
-        val a = settings.adapter.value ?: throw AdapterUnavailable("Pick your adapter first.")
+        val a = settings.config.value.adapter ?: throw AdapterUnavailable("Pick your adapter first.")
         // The first quick tries connect directly; after that, wait for the adapter to come in range.
         return BleTransport.connect(context, a.address, autoConnect = attempt >= 4)
+    }
+
+    /** Turns the auto-start triggers on or off to match the settings (section 3). */
+    fun applyTriggers() {
+        val c = settings.config.value
+        c.adapter?.let { AdapterPairing.watch(context, it.address, on = c.autoStart) }
+        if (c.autoStart && c.startOnCharge) ChargingJob.schedule(context) else ChargingJob.cancel(context)
     }
 }
 
@@ -39,5 +51,6 @@ class MyVanApp : Application() {
         super.onCreate()
         graph = AppGraph(this)
         LoggerController.init(this, graph)
+        graph.applyTriggers()
     }
 }

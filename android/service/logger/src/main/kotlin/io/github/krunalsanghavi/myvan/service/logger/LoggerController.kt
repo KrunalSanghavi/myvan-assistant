@@ -1,8 +1,12 @@
 package io.github.krunalsanghavi.myvan.service.logger
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.util.Log
 import io.github.krunalsanghavi.myvan.core.domain.CheckpointStore
+import io.github.krunalsanghavi.myvan.core.domain.DeviceConfig
 import io.github.krunalsanghavi.myvan.core.domain.DriveRepository
 import io.github.krunalsanghavi.myvan.core.domain.SessionState
 import io.github.krunalsanghavi.myvan.core.domain.SessionStatus
@@ -24,6 +28,9 @@ interface LoggerDeps {
     val checkpoints: CheckpointStore
     val fuelPricePerL: () -> Double? get() = { null }
 
+    /** This phone's settings: the adapter, and the auto-start choices. */
+    val config: StateFlow<DeviceConfig>
+
     /** Opens a transport. [scope] lives as long as the session; [attempt] counts reconnects. */
     suspend fun connect(scope: CoroutineScope, attempt: Int, demo: Boolean): ByteTransport
 }
@@ -43,6 +50,9 @@ object LoggerController : VanSession {
 
     val running: Boolean get() = _state.value.status !is SessionStatus.Idle
 
+    /** This phone's settings, once the app has started. */
+    internal val config: DeviceConfig? get() = if (::deps.isInitialized) deps.config.value else null
+
     fun init(context: Context, deps: LoggerDeps) {
         app = context.applicationContext
         this.deps = deps
@@ -54,9 +64,28 @@ object LoggerController : VanSession {
         if (demo) {
             demoJob = scope.launch { run(demo = true) }
         } else {
-            _state.value = SessionState(status = SessionStatus.Connecting)
-            app.startForegroundService(Intent(app, LoggerService::class.java).setAction(LoggerService.ACTION_START))
+            startService(auto = false)
         }
+    }
+
+    /**
+     * A trigger fired (section 3): the adapter appeared, the phone joined the van's Bluetooth, or it started
+     * charging. Starts a session only if auto-start is on, an adapter is picked, Nearby devices is allowed,
+     * and nothing is running. The companion association lets it start the service from the background.
+     */
+    fun autoStart(context: Context, why: String) {
+        val c = config ?: return   // the Application sets the controller up before any trigger runs
+        if (running || !c.autoStart || c.adapter == null) return
+        if (app.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
+        Log.i("MyVan", "Auto-start: $why")
+        runCatching { startService(auto = true) }.onFailure { Log.w("MyVan", "Couldn't start recording by itself", it) }
+    }
+
+    private fun startService(auto: Boolean) {
+        _state.value = SessionState(status = SessionStatus.Connecting)
+        app.startForegroundService(
+            Intent(app, LoggerService::class.java).setAction(LoggerService.ACTION_START).putExtra(LoggerService.EXTRA_AUTO, auto),
+        )
     }
 
     override fun stop() {
@@ -66,7 +95,7 @@ object LoggerController : VanSession {
     }
 
     /** Runs one session to its end; the service calls this for real sessions. */
-    internal suspend fun run(demo: Boolean): EndReason = coroutineScope {
+    internal suspend fun run(demo: Boolean, auto: Boolean = false): EndReason = coroutineScope {
         val session = LoggerSession(
             connect = { attempt -> deps.connect(this, attempt, demo) },
             drives = deps.drives,
@@ -75,6 +104,8 @@ object LoggerController : VanSession {
             persist = !demo,
             fuelPricePerL = deps.fuelPricePerL,
             resetPauseMs = if (demo) 50 else 400,
+            autoStarted = auto,
+            sleepAdapter = { !demo && deps.config.value.sleepAdapter },
         )
         val mirror = launch { session.state.collect { if (it.status !is SessionStatus.Idle) _state.value = it } }
         var reason = EndReason.STOPPED
@@ -82,6 +113,7 @@ object LoggerController : VanSession {
             reason = session.run()
             reason
         } finally {
+            if (!demo && deps.config.value.startOnCharge) ChargingJob.schedule(app, afterSession = true)
             mirror.cancel()
             _state.value = SessionState(status = SessionStatus.Idle(reason.message.takeIf { reason != EndReason.STOPPED }), demo = demo)
         }

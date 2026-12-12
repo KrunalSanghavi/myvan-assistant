@@ -1,11 +1,15 @@
 package io.github.krunalsanghavi.myvan.core.bluetooth
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
 import android.companion.AssociationInfo
 import android.companion.AssociationRequest
 import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
 import android.content.Context
 import android.content.IntentSender
+import android.content.pm.PackageManager
 import java.util.concurrent.Executor
 
 /**
@@ -37,5 +41,25 @@ object AdapterPairing {
 
             override fun onFailure(error: CharSequence?) = onFailed(error?.toString() ?: "No adapter was picked.")
         })
+    }
+
+    /**
+     * Asks Android to wake the app when the adapter at [address] appears or goes (auto-start, section 3).
+     * Needs the companion association made by [pick].
+     */
+    @Suppress("DEPRECATION")   // the replacement (ObservingDevicePresenceRequest) needs Android 16; the van phone runs 13
+    fun watch(context: Context, address: String, on: Boolean): Boolean {
+        val cdm = context.getSystemService(CompanionDeviceManager::class.java) ?: return false
+        return runCatching {
+            if (on) cdm.startObservingDevicePresence(address) else cdm.stopObservingDevicePresence(address)
+        }.isSuccess
+    }
+
+    /** The devices this phone is paired with, for picking the van's own Bluetooth (HandsFreeLink). */
+    @SuppressLint("MissingPermission")   // checked first
+    fun pairedDevices(context: Context): List<Picked> {
+        if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return emptyList()
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return emptyList()
+        return adapter.bondedDevices.orEmpty().map { Picked(it.address, it.name ?: it.address) }.sortedBy { it.name.lowercase() }
     }
 }

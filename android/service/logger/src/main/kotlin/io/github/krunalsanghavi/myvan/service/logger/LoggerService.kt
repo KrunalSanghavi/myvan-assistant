@@ -65,7 +65,7 @@ class LoggerService : Service() {
                 }
                 val stateWatcher = launch { LoggerController.state.collect { show(it) } }
                 try {
-                    LoggerController.run(demo = false)
+                    LoggerController.run(demo = false, auto = intent?.getBooleanExtra(EXTRA_AUTO, false) == true)
                 } finally {
                     watcher.cancel()
                     stateWatcher.cancel()
@@ -131,6 +131,7 @@ class LoggerService : Service() {
     companion object {
         const val ACTION_START = "io.github.krunalsanghavi.myvan.START"
         const val ACTION_STOP = "io.github.krunalsanghavi.myvan.STOP"
+        const val EXTRA_AUTO = "auto"
         private const val CHANNEL = "recording"
         private const val NOTIFICATION_ID = 1
 

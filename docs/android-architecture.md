@@ -14,7 +14,7 @@
 
 ## 0. Blocked on the van test
 
-PR 1 and PR 2 do not depend on this test. **PR 3 (auto-start and sleep) must not start until the results are posted on #85.**
+PR 1 and PR 2 do not depend on this test. PR 3 (auto-start and sleep) was meant to wait for it; the owner chose on 2026-12-12 to build it first and test later. So every trigger and `ATLP` is a setting: auto-start is off until the owner turns it on, and adapter sleep is off until the van test shows the adapter wakes by itself. The results below then decide the defaults.
 
 **What to check (about 15 minutes, with nRF Connect on the phone)**
 1. Engine off, adapter asleep for 30 minutes or more: does it still advertise?
@@ -82,7 +82,7 @@ PR 1 and PR 2 do not depend on this test. **PR 3 (auto-start and sleep) must not
 |---|---|
 | **CompanionDeviceManager presence on the adapter** | **Primary, pending the van test.** One system dialog. Android wakes the app when the adapter appears and allows a background service start. Works for any driver's phone that has the app. |
 | **Head unit `ACL_CONNECTED`** | **Fallback, registered alongside.** Needs the van phone paired with HandsFreeLink too; the van test (item 9) shows whether the van still connects to it when the owner's phone is in the van. A manifest receiver that costs no battery. |
-| **Charger connected (`ACTION_POWER_CONNECTED`)** | **New for the van phone, if the USB port is switched (van test item 8).** The phone starts charging when the van starts. The companion association allows the background start. |
+| **Charger connected** | **New for the van phone, if the USB port is switched (van test item 8).** `ACTION_POWER_CONNECTED` can't be received in the background, so a JobScheduler job that requires charging stands in; it can run a minute or two late. After a session it waits 30 minutes, so an always-on port doesn't loop. The companion association allows the background start. |
 | BLE scan with `PendingIntent` | Reserve. Needs re-arming after reboot or a Bluetooth toggle. |
 | Activity Recognition | Rejected. Slow, fires in any vehicle, needs another permission. |
 

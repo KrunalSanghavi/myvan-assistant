@@ -18,5 +18,5 @@ include(
     ":app",
     ":core:model", ":core:obd", ":core:testing", ":core:domain", ":core:data", ":core:bluetooth",
     ":service:logger",
-    ":feature:home", ":feature:drives",
+    ":feature:home", ":feature:drives", ":feature:settings",
 )

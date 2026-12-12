@@ -1,6 +1,10 @@
 package io.github.krunalsanghavi.myvan.core.data
 
 import android.content.Context
+import android.content.SharedPreferences
+import io.github.krunalsanghavi.myvan.core.domain.BtDevice
+import io.github.krunalsanghavi.myvan.core.domain.DeviceConfig
+import io.github.krunalsanghavi.myvan.core.domain.DeviceConfigStore
 import io.github.krunalsanghavi.myvan.core.domain.ActiveDrive
 import io.github.krunalsanghavi.myvan.core.domain.CheckpointStore
 import io.github.krunalsanghavi.myvan.core.domain.DriveRepository
@@ -36,23 +40,38 @@ class RoomCheckpointStore(private val db: MyVanDatabase) : CheckpointStore {
 }
 
 /** Settings that belong to this phone only (never in backups or sync), like the `odxdev:` keys in the web app. */
-class DeviceSettings(context: Context) {
+class DeviceSettings(context: Context) : DeviceConfigStore {
     private val prefs = context.applicationContext.getSharedPreferences("myvan-device", Context.MODE_PRIVATE)
-    private val _adapter = MutableStateFlow(read())
+    private val _config = MutableStateFlow(read())
 
-    /** The adapter picked in Setup, or null. */
-    val adapter: StateFlow<PairedAdapter?> = _adapter.asStateFlow()
+    override val config: StateFlow<DeviceConfig> = _config.asStateFlow()
 
-    fun setAdapter(a: PairedAdapter?) {
+    @Synchronized
+    override fun update(change: (DeviceConfig) -> DeviceConfig) {
+        val c = change(_config.value)
         prefs.edit().apply {
-            if (a == null) { remove("adapterAddress"); remove("adapterName") }
-            else { putString("adapterAddress", a.address); putString("adapterName", a.name) }
+            putDevice("adapter", c.adapter)
+            putDevice("headUnit", c.headUnit)
+            putBoolean("autoStart", c.autoStart)
+            putBoolean("startOnCharge", c.startOnCharge)
+            putBoolean("sleepAdapter", c.sleepAdapter)
         }.apply()
-        _adapter.value = a
+        _config.value = c
     }
 
-    private fun read(): PairedAdapter? =
-        prefs.getString("adapterAddress", null)?.let { PairedAdapter(it, prefs.getString("adapterName", null) ?: "OBD adapter") }
-}
+    private fun SharedPreferences.Editor.putDevice(key: String, d: BtDevice?) {
+        if (d == null) { remove(key + "Address"); remove(key + "Name") }
+        else { putString(key + "Address", d.address); putString(key + "Name", d.name) }
+    }
 
-data class PairedAdapter(val address: String, val name: String)
+    private fun device(key: String, fallback: String): BtDevice? =
+        prefs.getString(key + "Address", null)?.let { BtDevice(it, prefs.getString(key + "Name", null) ?: fallback) }
+
+    private fun read() = DeviceConfig(
+        adapter = device("adapter", "OBD adapter"),
+        autoStart = prefs.getBoolean("autoStart", false),
+        headUnit = device("headUnit", "Van"),
+        startOnCharge = prefs.getBoolean("startOnCharge", false),
+        sleepAdapter = prefs.getBoolean("sleepAdapter", false),
+    )
+}
