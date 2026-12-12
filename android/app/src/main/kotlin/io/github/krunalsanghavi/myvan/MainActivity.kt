@@ -15,6 +15,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -139,14 +141,26 @@ class MainActivity : ComponentActivity() {
         if (needed.isEmpty()) then() else { afterPermissions = then; permissions.launch(needed.toTypedArray()) }
     }
 
-    private fun pickAdapter() {
+    /** The adapter chooser: devices this phone is paired with, or Android's search. */
+    private var adapterChoices by mutableStateOf<List<AdapterPairing.Picked>?>(null)
+
+    private fun pickAdapter() = withPermissions {
+        // Adapters first ("Android-Vlink", "OBDII", "vLinker"…), then everything else paired with the phone.
+        val obd = Regex("obd|vlink|vgate|elm|obdlink|icar|scan", RegexOption.IGNORE_CASE)
+        adapterChoices = AdapterPairing.pairedDevices(this).sortedBy { if (obd.containsMatchIn(it.name)) 0 else 1 }
+    }
+
+    private fun useAdapter(p: AdapterPairing.Picked) {
+        graph.settings.update { it.copy(adapter = BtDevice(p.address, p.name)) }
+        graph.applyTriggers()
+    }
+
+    /** Android's own companion search: finds Low Energy adapters, and lets the app start when the adapter appears. */
+    private fun searchAdapter() {
         AdapterPairing.pick(
             this, mainExecutor,
             launch = { pairing.launch(IntentSenderRequest.Builder(it).build()) },
-            onPicked = { p ->
-                graph.settings.update { it.copy(adapter = BtDevice(p.address, p.name)) }
-                graph.applyTriggers()
-            },
+            onPicked = ::useAdapter,
             onFailed = { Toast.makeText(this, it, Toast.LENGTH_LONG).show() },
         )
     }
@@ -237,6 +251,37 @@ class MainActivity : ComponentActivity() {
                             SettingsScreen(config, sync, settings, Modifier.padding(pad), version = appVersion, assistantTest = assistantTest)
                         }
                     }
+                }
+                adapterChoices?.let { list ->
+                    AlertDialog(
+                        onDismissRequest = { adapterChoices = null },
+                        title = { Text("Pick your adapter") },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                Text(
+                                    "Pair the adapter in the phone's Bluetooth settings first, with the van on. For a vLinker, pair " +
+                                        "\"Android-Vlink\" (PIN 1234 or 0000). Then pick it here.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                if (list.isEmpty()) Text("Nothing is paired with this phone yet.", Modifier.padding(top = 12.dp))
+                                for (d in list) {
+                                    Text(
+                                        d.name,
+                                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { useAdapter(d); adapterChoices = null }.padding(vertical = 12.dp),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    adapterChoices = null
+                                    runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                                }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Open Bluetooth settings") }
+                                TextButton(onClick = { adapterChoices = null; searchAdapter() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                    Text("Search instead (Low Energy adapters)")
+                                }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { adapterChoices = null }) { Text("Cancel") } },
+                    )
                 }
                 headUnits?.let { list ->
                     AlertDialog(
