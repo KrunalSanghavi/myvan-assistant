@@ -8,7 +8,8 @@ class BlockedCommand(text: String) : IllegalArgumentException("Blocked: \"$text\
  *
  * Read-only by construction: the constructor is private, every factory goes through [parse], and the
  * text is `internal`, so code outside `:core:obd` can neither build a raw request nor read one back as bytes.
- * Allowed: OBD-II modes 01, 02, 03, 06, 07 and 09; a fixed list of AT commands; and the finder's
+ * Allowed: OBD-II modes 01, 02, 03, 06, 07, 09 and 0A (permanent codes, approved by the owner 2026-12-12);
+ * a fixed list of AT commands; and the finder's
  * `FIND_SAFE` reads (UDS 22, KWP 21, 1A, UDS 19 02).
  * Never allowed, and never to be added without asking the owner: 04 (clear codes), 10 (session), 11 (reset),
  * 14 (clear), 27 (security), 2E (write), 31 (routine), ATPP (adapter settings) and ATMA (bus flood).
@@ -34,7 +35,7 @@ class SafeCommand private constructor(internal val text: String) {
         /** Same as `FIND_SAFE` in index.html; a fixture test checks they match. */
         const val FIND_SAFE_PATTERN = "^(22[0-9A-F]{4}|21[0-9A-F]{2}|1A[0-9A-F]{2}|1902[0-9A-F]{2})$"
         private val FIND_SAFE = Regex(FIND_SAFE_PATTERN)
-        private val OBD = Regex("^(01[0-9A-F]{2}|02[0-9A-F]{4}|03|06[0-9A-F]{2}|07|09[0-9A-F]{2})$")
+        private val OBD = Regex("^(01[0-9A-F]{2}|02[0-9A-F]{4}|03|06[0-9A-F]{2}|07|09[0-9A-F]{2}|0A)$")
         private val AT_FIXED = At.entries.map { it.text }.toSet()
         private val AT_PARAM = listOf(
             Regex("^ATSP[0-9A-C]$"),                          // protocol
@@ -70,6 +71,9 @@ class SafeCommand private constructor(internal val text: String) {
 
         /** Mode 07: pending trouble codes. */
         fun pendingCodes() = build("07")
+
+        /** Mode 0A: permanent trouble codes, which only the engine computer itself can erase. Read-only. */
+        fun permanentCodes() = build("0A")
 
         /** Mode 09: vehicle information (02 is the VIN). */
         fun vehicleInfo(type: Int) = build("09" + hex2(type))

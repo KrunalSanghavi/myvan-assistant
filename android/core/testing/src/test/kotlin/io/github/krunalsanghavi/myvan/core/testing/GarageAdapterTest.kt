@@ -39,11 +39,13 @@ class GarageAdapterTest {
         val g = GarageAdapter(link, link.connectVan(resetPauseMs = 10), parked = { true }, clock = { testScheduler.currentTime })
         g.send("ATRV")   // the lease's own speed and coolant reads happen first
         val before = van.received.size
-        for (c in listOf("04", "1001", "1101", "14FFFFFF", "2701", "2EF190", "3101", "ATPP0CSV", "ATMA", "0A", "ATWS")) assertEquals("?", g.send(c), c)
+        for (c in listOf("04", "1001", "1101", "14FFFFFF", "2701", "2EF190", "3101", "ATPP0CSV", "ATMA", "0A00", "ATWS")) assertEquals("?", g.send(c), c)
         assertEquals(11, g.blocked)
         assertEquals(before, van.received.size, "nothing blocked reached the adapter")
         val volts = g.send("ATRV")
         assertTrue(volts.trim().endsWith("V"), volts)
+        // Permanent codes (mode 0A) are read-only and on the allowlist (owner, 2026-12-12).
+        assertTrue(g.send("0A").replace("\r", "").startsWith("4A"), "the demo van's permanent codes come back")
     }
 
     @Test

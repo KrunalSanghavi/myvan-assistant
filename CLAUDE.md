@@ -12,7 +12,7 @@ Installable web app (PWA) that monitors a 2018 Honda Odyssey Elite over OBD-II t
 
 ## Android (`android/`)
 - Native app for #85; the plan is `docs/android-architecture.md`. Kotlin, Compose, Gradle with `android/gradle/libs.versions.toml`. CI: `.github/workflows/android.yml` (no wrapper yet: it runs a pinned `gradle` from `android/`).
-- **Allowlist:** only `:core:obd` produces bytes for the adapter, and only as a `SafeCommand`: OBD modes 01, 02, 03, 06, 07, 09, the fixed AT list, and `FIND_SAFE`. Mode 04, 10, 11, 14, 27, 2E, 31, `ATPP` and `ATMA` can never be added without asking the owner.
+- **Allowlist:** only `:core:obd` produces bytes for the adapter, and only as a `SafeCommand`: OBD modes 01, 02, 03, 06, 07, 09, 0A (permanent codes, read-only, approved by the owner 2026-12-12), the fixed AT list, and `FIND_SAFE`. Mode 04, 10, 11, 14, 27, 2E, 31, `ATPP` and `ATMA` can never be added without asking the owner.
 - **Fixtures:** after changing `PARAMS`, `parseMsgs`, `FIND_SAFE` or `demo.emulate()`, run `npm run fixtures` and commit the JSON. CI fails if it is stale. Kotlin ports must still match the JS.
 - **Modules:** `:core:model` and `:core:obd` are pure Kotlin/JVM. Only `:app` and `:core:testing` (later `:core:bluetooth` and `:service:logger`) may depend on `:core:obd`; features never do. Root `build.gradle.kts` enforces this. Add modules only when their PR arrives.
 - No permissions, network calls or analytics beyond what the doc lists for each PR.

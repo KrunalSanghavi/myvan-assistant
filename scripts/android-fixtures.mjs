@@ -66,7 +66,7 @@ const out = await page.evaluate(async () => {
   // 4. The demo van for the Android fake transport: setup answers, then every live PID once a second over one 70-second loop.
   demo.t0 = 0; demo.cleared = false; demo.engineOff = false; demo.silent = false; demo.p29 = false; demo.hdr = undefined; clock = 0;
   const init = {};
-  for (const c of ["ATZ", "ATI", "ATDPN", "ATDP", "0902", "0101", "03", "07"]) init[c] = demo.emulate(c);
+  for (const c of ["ATZ", "ATI", "ATDPN", "ATDP", "0902", "0101", "03", "07", "0A"]) init[c] = demo.emulate(c);
   for (let b = 0; b <= 0xC0; b += 0x20) init["01" + hex2(b)] = demo.emulate("01" + hex2(b));
   const live = [...demo.sup].filter(p => p % 0x20 && p !== 1).sort((a, b) => a - b);
   const series = { ATRV: [] };
