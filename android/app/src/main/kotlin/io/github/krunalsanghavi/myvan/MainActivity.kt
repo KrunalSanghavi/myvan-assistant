@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val appVersion = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
         enableEdgeToEdge()
         val g = graph
         val home = HomeActions(
@@ -175,7 +176,7 @@ class MainActivity : ComponentActivity() {
                             val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(g.settings) } })
                             val config by vm.config.collectAsStateWithLifecycle()
                             val sync by SyncController.state.collectAsStateWithLifecycle()
-                            SettingsScreen(config, sync, settings, Modifier.padding(pad))
+                            SettingsScreen(config, sync, settings, Modifier.padding(pad), version = appVersion)
                         }
                     }
                 }

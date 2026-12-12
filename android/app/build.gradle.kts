@@ -11,8 +11,11 @@ android {
         applicationId = "io.github.krunalsanghavi.myvan"
         minSdk = 33 // Android 13: the dedicated van phone (#85)
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        // CI numbers each build, so a test build shows which one it is (Settings, and Android's app info).
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        val sha = System.getenv("GITHUB_SHA")?.take(7)
+        versionCode = run ?: 1
+        versionName = if (run != null) "0.1.$run" + (sha?.let { " ($it)" } ?: "") else "0.1-local"
     }
 
     // Test builds from main are signed with one fixed key (GitHub secrets), so each one installs over the last.
