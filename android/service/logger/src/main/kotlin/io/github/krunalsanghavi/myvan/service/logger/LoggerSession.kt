@@ -1,5 +1,6 @@
 package io.github.krunalsanghavi.myvan.service.logger
 
+import io.github.krunalsanghavi.myvan.core.domain.Rules
 import io.github.krunalsanghavi.myvan.core.domain.CheckpointStore
 import io.github.krunalsanghavi.myvan.core.domain.DriveRepository
 import io.github.krunalsanghavi.myvan.core.domain.DriveTracker
@@ -123,6 +124,18 @@ class LoggerSession(
         }
     }
 
+    // Fuel sloshes in the tank, so the level shown and used for alerts is the middle of the last 15 readings (as in the web app).
+    private val fuelRaw = ArrayDeque<Double>()
+
+    private fun shown(key: String, v: Double): Double {
+        if (key != "fuel") return v
+        fuelRaw.addLast(v)
+        if (fuelRaw.size > 15) fuelRaw.removeFirst()
+        val s = fuelRaw.sorted()
+        val m = s.size shr 1
+        return if (s.size % 2 == 1) s[m] else (s[m - 1] + s[m]) / 2
+    }
+
     /** Talks to the van until the link ends. Null means "lost: reconnect"; anything else ends the session. */
     private suspend fun record(transport: ByteTransport): EndReason? = coroutineScope {
         val link = AdapterLink(transport, this)
@@ -138,7 +151,10 @@ class LoggerSession(
                 val now = clock()
                 tracker.tick(now)
                 flush()
-                _state.update { s -> s.copy(values = s.values + (r.key to r.value)) }
+                _state.update { s ->
+                    val values = s.values + (r.key to shown(r.key, r.value))
+                    s.copy(values = values, alerts = Rules.evaluate(values, fuelRaw.size))
+                }
                 val d = tracker.drive
                 setStatus(if (d != null) SessionStatus.Recording(d.start, d.gapSec) else SessionStatus.WaitingForEngine)
                 if (persist && now - lastCp >= checkpointMs) {

@@ -25,7 +25,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import android.text.format.DateUtils
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +56,8 @@ class SettingsActions(
     val setStartOnCharge: (Boolean) -> Unit,
     val setSleepAdapter: (Boolean) -> Unit,
     val openBatterySettings: () -> Unit,
+    val setSpeak: (String) -> Unit,
+    val testVoice: () -> Unit,
     val signIn: () -> Unit,
     val sync: CloudSync,
 )
@@ -96,6 +101,25 @@ fun SettingsScreen(c: DeviceConfig, sync: SyncState, actions: SettingsActions, m
             "Saves the van's battery. Some adapters only wake again when unplugged, so leave this off until you've seen yours wake up by itself.",
             c.sleepAdapter, enabled = true, onChange = actions.setSleepAdapter,
         )
+
+        HorizontalDivider()
+        Section("Spoken alerts")
+        Text(
+            "The phone says alerts out loud, like \"Warning. Coolant running hot.\" It turns music down while it speaks. Each alert is said once, and critical ones every 2 minutes while they last.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Column(Modifier.selectableGroup()) {
+            for ((value, label) in listOf("off" to "Off", "critical" to "Critical only", "all" to "All alerts")) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = c.speak == value, role = Role.RadioButton) { actions.setSpeak(value) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = c.speak == value, onClick = null)
+                    Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
+                }
+            }
+        }
+        OutlinedButton(onClick = actions.testVoice, modifier = Modifier.heightIn(min = 48.dp)) { Text("Test the voice") }
 
         HorizontalDivider()
         SyncSection(sync, actions)

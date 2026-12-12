@@ -19,6 +19,8 @@ data class DeviceConfig(
     val startOnCharge: Boolean = false,
     /** Send `ATLP` (adapter low power) when the engine has been off for 5 minutes. Off until the van test shows it wakes again. */
     val sleepAdapter: Boolean = false,
+    /** Spoken alerts: "off", "critical" or "all" (off by default, as in the web app). */
+    val speak: String = "off",
 )
 
 interface DeviceConfigStore {

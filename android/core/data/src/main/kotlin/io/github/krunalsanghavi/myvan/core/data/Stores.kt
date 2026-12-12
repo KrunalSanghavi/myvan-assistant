@@ -70,6 +70,7 @@ class DeviceSettings(context: Context) : DeviceConfigStore {
             putBoolean("autoStart", c.autoStart)
             putBoolean("startOnCharge", c.startOnCharge)
             putBoolean("sleepAdapter", c.sleepAdapter)
+            putString("speak", c.speak)
         }.apply()
         _config.value = c
     }
@@ -88,5 +89,6 @@ class DeviceSettings(context: Context) : DeviceConfigStore {
         headUnit = device("headUnit", "Van"),
         startOnCharge = prefs.getBoolean("startOnCharge", false),
         sleepAdapter = prefs.getBoolean("sleepAdapter", false),
+        speak = prefs.getString("speak", "off") ?: "off",
     )
 }
