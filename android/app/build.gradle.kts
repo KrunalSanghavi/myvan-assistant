@@ -53,9 +53,14 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
-    // PR 1 runs the demo van only. PR 2 swaps in the BLE transport from :core:bluetooth.
+    // The demo van (:core:testing) stays for "Try the demo van"; real drives go over :core:bluetooth.
     implementation(project(":core:testing"))
     implementation(project(":core:obd"))
+    implementation(project(":core:data"))
+    implementation(project(":core:bluetooth"))
+    implementation(project(":service:logger"))
+    implementation(project(":feature:home"))
+    implementation(project(":feature:drives"))
     implementation(libs.kotlinx.coroutines.android)
 
     implementation(platform(libs.androidx.compose.bom))

@@ -1,7 +1,7 @@
 // Golden fixtures for the Android app (#85). Loads index.html in a browser, runs the real JS
-// (PARAMS decoders, parseMsgs, FIND_SAFE, demo.emulate) and writes what it produced as JSON.
+// (PARAMS decoders, parseMsgs, FIND_SAFE, demo.emulate, trackDrive/endDrive) and writes what it produced as JSON.
 // The Kotlin tests check that their ports give the same answers. Run `npm run fixtures` after
-// changing PARAMS, parseMsgs, FIND_SAFE or the demo van; CI fails if the files are stale.
+// changing PARAMS, parseMsgs, FIND_SAFE, the demo van or drive recording; CI fails if the files are stale.
 // Math.random and performance.now are replaced by a seeded generator and a fake clock, so the
 // output is the same on every run.
 import { chromium } from "@playwright/test";
@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url";
 const root = resolve(import.meta.dirname, "..");
 const OBD = resolve(root, "android/core/obd/src/test/resources/fixtures");
 const DEMO = resolve(root, "android/core/testing/src/main/resources/demo-van.json");
+const DRIVES = resolve(root, "android/core/domain/src/test/resources/fixtures");
 
 const browser = await chromium.launch({ channel: process.env.CI ? undefined : (process.env.PW_CHANNEL || "chrome") });
 const page = await browser.newPage();
@@ -73,7 +74,51 @@ const out = await page.evaluate(() => {
     clock = s * 1000;
     for (const k of Object.keys(series)) series[k].push(demo.emulate(k));
   }
-  return { pids, transcripts, findSafe, demoVan: { source: "index.html demo.emulate(), seeded", periodSec: 70, init, series } };
+  // 5. Drive recording (trackDrive, endDrive): seeded drives fed one tick a second. Each tick lists the readings
+  // that arrived (none during a gap); the Kotlin DriveTracker must save the same summary.
+  const realNow = Date.now;
+  Date.now = () => clock;
+  store.set("fuelPrice", { v: 3.49, u: "gal" });
+  const r = (a, b) => a + (b - a) * Math.random();
+  const drivesOut = [];
+  const scenario = (name, ticks) => {
+    state.mode = "ble"; state.drive = null; state.offV = []; state.m06 = null; state.lastTrip = null;
+    for (const k in V) delete V[k];
+    for (const k in VT) delete VT[k];
+    clearCheckpoint(); store.set("drives", []); driveCache = null;
+    const inputs = [];
+    for (const tk of ticks) {
+      clock = tk.t;
+      if (tk.v) for (const [k, v] of Object.entries(tk.v)) { V[k] = v; VT[k] = clock; }
+      inputs.push({ t: tk.t, v: tk.v || null });
+      trackDrive();
+    }
+    drivesOut.push({ name, inputs, saved: store.get("drives", []) });
+  };
+  const longDrive = () => {
+    const ticks = [];
+    let ect = 18, t = 0;
+    for (; t < 30000; t += 1000) ticks.push({ t, v: { rpm: 0, speed: 0, batt: +r(12.55, 12.65).toFixed(2), ect } });
+    for (; t < 33000; t += 1000) ticks.push({ t, v: { rpm: 0, speed: 0, batt: +r(10.3, 10.9).toFixed(2), ect } });
+    for (let s = 0; t < 900000; t += 1000, s++) {
+      if (t >= 400000 && t < 431000) { ticks.push({ t }); continue; }   // Bluetooth dropped: nothing arrives
+      ect = Math.min(91, ect + 0.17);
+      const phase = t < 300000 ? "town" : t < 600000 ? (t < 660000 ? "idle" : "town") : "highway";
+      const speed = phase === "idle" ? 0 : phase === "highway" ? r(85, 115) : Math.max(0, 40 + 25 * Math.sin(s / 20) + r(-5, 5));
+      const v = { rpm: speed < 2 ? r(680, 720) : r(1200, 2600), speed: +speed.toFixed(0), ect: +ect.toFixed(0), tps: speed < 2 ? r(12, 16) : r(18, 40),
+        maf: speed < 2 ? r(3.4, 4.2) : r(8, 40), lambda: r(0.98, 1.02), batt: +r(13.9, 14.3).toFixed(2),
+        ltft1: +r(0, 3).toFixed(1), ltft2: +r(4, 7).toFixed(1), stft1: +r(-2, 2).toFixed(1), stft2: +r(-1, 3).toFixed(1), o2b1s2: +r(0.6, 0.75).toFixed(3), o2b2s2: +r(0.55, 0.8).toFixed(3) };
+      if (s % 7 === 3) delete v.maf;   // not every reading comes every tick
+      ticks.push({ t, v });
+    }
+    for (const end = t + 26000; t < end; t += 1000) ticks.push({ t, v: { rpm: 0, speed: 0, batt: +r(12.3, 12.5).toFixed(2) } });
+    return ticks;
+  };
+  scenario("fifteen minutes with a gap", longDrive());
+  scenario("too short to keep", [...Array(100)].map((_, i) => ({ t: i * 1000, v: { rpm: i < 70 ? 800 : 0, speed: i < 70 ? 20 : 0, ect: 60, batt: 14 } })));
+  Date.now = realNow;
+
+  return { pids, transcripts, findSafe, drives: drivesOut, demoVan: { source: "index.html demo.emulate(), seeded", periodSec: 70, init, series } };
 });
 await browser.close();
 
@@ -85,4 +130,5 @@ write(resolve(OBD, "pids.json"), out.pids);
 write(resolve(OBD, "transcripts.json"), out.transcripts);
 write(resolve(OBD, "find_safe.json"), out.findSafe);
 write(DEMO, out.demoVan);
-console.log(`✓ fixtures: ${out.pids.length} PID decoders, ${out.transcripts.length} transcripts, ${out.findSafe.accept.length} + ${out.findSafe.reject.length} finder examples, demo van with ${Object.keys(out.demoVan.series).length} series`);
+write(resolve(DRIVES, "drives.json"), out.drives);
+console.log(`✓ fixtures: ${out.pids.length} PID decoders, ${out.transcripts.length} transcripts, ${out.findSafe.accept.length} + ${out.findSafe.reject.length} finder examples, ${out.drives.length} drives, demo van with ${Object.keys(out.demoVan.series).length} series`);

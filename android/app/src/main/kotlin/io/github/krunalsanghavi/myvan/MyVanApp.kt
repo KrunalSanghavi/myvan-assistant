@@ -1,0 +1,43 @@
+package io.github.krunalsanghavi.myvan
+
+import android.app.Application
+import android.content.Context
+import io.github.krunalsanghavi.myvan.core.bluetooth.AdapterUnavailable
+import io.github.krunalsanghavi.myvan.core.bluetooth.BleTransport
+import io.github.krunalsanghavi.myvan.core.data.DeviceSettings
+import io.github.krunalsanghavi.myvan.core.data.MyVanDatabase
+import io.github.krunalsanghavi.myvan.core.data.RoomCheckpointStore
+import io.github.krunalsanghavi.myvan.core.data.RoomDriveRepository
+import io.github.krunalsanghavi.myvan.core.domain.CheckpointStore
+import io.github.krunalsanghavi.myvan.core.domain.DriveRepository
+import io.github.krunalsanghavi.myvan.core.obd.ByteTransport
+import io.github.krunalsanghavi.myvan.core.testing.FakeVanTransport
+import io.github.krunalsanghavi.myvan.service.logger.LoggerController
+import io.github.krunalsanghavi.myvan.service.logger.LoggerDeps
+import kotlinx.coroutines.CoroutineScope
+
+/** Wires the app together by hand: a handful of singletons don't need a DI framework yet. */
+class AppGraph(private val context: Context) : LoggerDeps {
+    private val db by lazy { MyVanDatabase.open(context) }
+    override val drives: DriveRepository by lazy { RoomDriveRepository(db) }
+    override val checkpoints: CheckpointStore by lazy { RoomCheckpointStore(db) }
+    val settings by lazy { DeviceSettings(context) }
+
+    override suspend fun connect(scope: CoroutineScope, attempt: Int, demo: Boolean): ByteTransport {
+        if (demo) return FakeVanTransport(scope, System::currentTimeMillis)
+        val a = settings.adapter.value ?: throw AdapterUnavailable("Pick your adapter first.")
+        // The first quick tries connect directly; after that, wait for the adapter to come in range.
+        return BleTransport.connect(context, a.address, autoConnect = attempt >= 4)
+    }
+}
+
+class MyVanApp : Application() {
+    lateinit var graph: AppGraph
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        graph = AppGraph(this)
+        LoggerController.init(this, graph)
+    }
+}
