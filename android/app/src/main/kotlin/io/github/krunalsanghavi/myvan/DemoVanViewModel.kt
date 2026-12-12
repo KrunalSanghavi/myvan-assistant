@@ -28,7 +28,7 @@ class DemoVanViewModel : ViewModel() {
     init {
         viewModelScope.launch {
             try {
-                val info = link.connectVan()
+                val info = link.connectVan(resetPauseMs = 50)   // the demo van needs no restart time, as in index.html
                 _state.update { it.copy(status = "Connected to the demo van") }
                 Poller(link, info.supported, clock).readings().collect { r ->
                     _state.update { it.copy(values = it.values + (r.key to r.value)) }
@@ -42,7 +42,5 @@ class DemoVanViewModel : ViewModel() {
         }
     }
 
-    override fun onCleared() {
-        link.close()
-    }
+    // No onCleared: cancelling viewModelScope stops the link's worker, which fails anything still waiting.
 }

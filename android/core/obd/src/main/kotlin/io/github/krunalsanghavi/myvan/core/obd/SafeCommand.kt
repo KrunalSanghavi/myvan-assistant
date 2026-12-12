@@ -15,6 +15,9 @@ class BlockedCommand(text: String) : IllegalArgumentException("Blocked: \"$text\
  */
 class SafeCommand private constructor(internal val text: String) {
     override fun toString() = text
+
+    /** An AT command: talks to the adapter only, not to the van. */
+    internal val isAt: Boolean get() = text.startsWith("AT")
     override fun equals(other: Any?) = other is SafeCommand && other.text == text
     override fun hashCode() = text.hashCode()
 

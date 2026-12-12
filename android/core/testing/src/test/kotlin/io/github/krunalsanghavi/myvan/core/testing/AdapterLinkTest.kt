@@ -2,14 +2,19 @@ package io.github.krunalsanghavi.myvan.core.testing
 
 import io.github.krunalsanghavi.myvan.core.model.Reading
 import io.github.krunalsanghavi.myvan.core.obd.AdapterLink
+import io.github.krunalsanghavi.myvan.core.obd.ByteTransport
 import io.github.krunalsanghavi.myvan.core.obd.ElmCodec
 import io.github.krunalsanghavi.myvan.core.obd.ElmTimeout
 import io.github.krunalsanghavi.myvan.core.obd.LeaseExpired
+import io.github.krunalsanghavi.myvan.core.obd.LinkClosed
 import io.github.krunalsanghavi.myvan.core.obd.LinkStopped
 import io.github.krunalsanghavi.myvan.core.obd.Poller
 import io.github.krunalsanghavi.myvan.core.obd.SafeCommand
 import io.github.krunalsanghavi.myvan.core.obd.connectVan
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -144,5 +149,146 @@ class AdapterLinkTest {
         van.faults = FaultScript { _, _ -> Fault.Reply("CAN ERROR") }
         repeat(9) { runCatching { link.poll(SafeCommand.current(0x0C)) } }
         assertTrue(link.stopped.value)
+    }
+
+    // #91: a re-sync that times out leaves its ATI unanswered; that answer must not become the next reply.
+    @Test
+    fun aLateIdentityAnswerIsNeverGivenToTheNextCommand() = runTest {
+        val van = van()
+        val link = AdapterLink(van, backgroundScope)
+        link.connectVan()
+        var late = true
+        var slowAti = 0
+        van.faults = FaultScript { _, c ->
+            when {
+                c == "010C" && late -> { late = false; Fault.Late(500) }
+                c == "ATI" && slowAti++ < 2 -> Fault.Late(2_500)   // a BLE stall: each answer comes after 2.5 s
+                else -> Fault.None
+            }
+        }
+        assertFailsWith<ElmTimeout> { link.poll(SafeCommand.current(0x0C), timeoutMs = 300) }
+        assertFailsWith<ElmTimeout> { link.poll(SafeCommand.current(0x0D)) }   // its re-sync times out
+        val reply = link.poll(SafeCommand.current(0x0D))   // the first ATI's answer re-syncs; the second is still coming
+        assertFalse("ELM327" in reply.uppercase(), "an old ATI answer leaked: $reply")
+        assertNotNull(ElmCodec.data(ElmCodec.parse(reply), 0x41, 0x0D), "got $reply")
+    }
+
+    // #91: only answers from the van show the link is healthy.
+    @Test
+    fun adapterOnlyRepliesDoNotResetTheFaultCount() = runTest {
+        val van = van()
+        val link = AdapterLink(van, backgroundScope, maxRounds = 1)
+        link.connectVan()
+        van.faults = FaultScript { _, c -> if (c == "010C") Fault.Silent else Fault.None }
+        repeat(3) {
+            runCatching { link.poll(SafeCommand.current(0x0C)) }
+            if (!link.stopped.value) link.poll(SafeCommand.at(SafeCommand.At.READ_VOLTAGE))   // the adapter answers by itself
+        }
+        assertTrue(link.stopped.value, "three van timeouts in a row stop the link, ATRV or not")
+    }
+
+    @Test
+    fun aGoodVanAnswerResetsTheFaultCount() = runTest {
+        val van = van()
+        val link = AdapterLink(van, backgroundScope, maxRounds = 1)
+        link.connectVan()
+        var n = 0
+        van.faults = FaultScript { _, c -> if (c == "010C" && n++ % 2 == 0) Fault.Silent else Fault.None }
+        repeat(6) { runCatching { link.poll(SafeCommand.current(0x0C)) } }
+        assertFalse(link.stopped.value)
+    }
+
+    // #91: close() must not leave callers waiting, and must put the adapter back as the lease found it.
+    @Test
+    fun closeFailsWaitingCallersAndRunsTheRestoreCommands() = runTest {
+        val van = van()
+        val link = AdapterLink(van, backgroundScope)
+        link.connectVan()
+        val lease = link.lease(restore = listOf(SafeCommand.header("7DF")))
+        lease.send(SafeCommand.header("DA60F1"))
+        val waiting = async { runCatching { link.poll(SafeCommand.current(0x0C)) } }   // held up by the lease
+        val waitingLease = async { runCatching { link.lease() } }
+        advanceTimeBy(100)
+        link.close()
+        assertTrue(waiting.await().exceptionOrNull() is LinkClosed)
+        assertTrue(waitingLease.await().exceptionOrNull() is LinkClosed)
+        assertEquals("ATSH7DF", van.received.last(), "headers restored before closing")
+        assertTrue(link.stopped.value)
+        assertFailsWith<LinkClosed> { link.poll(SafeCommand.current(0x0C)) }
+    }
+
+    // #91: a lost connection ends the link at once, not after nine timeouts.
+    @Test
+    fun aClosedTransportEndsTheLinkAtOnce() = runTest {
+        val van = van()
+        val link = AdapterLink(van, backgroundScope)
+        link.connectVan()
+        val sent = van.received.size
+        van.close()
+        assertFailsWith<LinkClosed> { link.poll(SafeCommand.current(0x0C)) }
+        assertTrue(link.stopped.value)
+        assertEquals(sent, van.received.size)
+    }
+
+    @Test
+    fun aWriteThatHangsTimesOut() = runTest {
+        val stuck = object : ByteTransport {
+            override val incoming = Channel<ByteArray>(Channel.UNLIMITED)
+            override suspend fun write(bytes: ByteArray) = awaitCancellation()
+            override suspend fun close() { incoming.close() }
+        }
+        val link = AdapterLink(stuck, backgroundScope)
+        assertFailsWith<ElmTimeout> { link.control(SafeCommand.at(SafeCommand.At.IDENTIFY), 1_000) }
+    }
+
+    // #91: a restore command that fails is sent again; polling must not run with the finder's header.
+    @Test
+    fun aFailedRestoreCommandIsRetried() = runTest {
+        val van = van()
+        val link = AdapterLink(van, backgroundScope)
+        val readings = startPolling(link, link.connectVan().supported)
+        val lease = link.lease(restore = listOf(SafeCommand.header("7DF")))
+        lease.send(SafeCommand.header("DA60F1"))
+        var first = true
+        van.faults = FaultScript { _, c -> if (c == "ATSH7DF" && first) { first = false; Fault.Silent } else Fault.None }
+        val mark = van.received.size
+        lease.release()
+        advanceTimeBy(5_000)
+        val after = van.received.drop(mark)
+        assertEquals(listOf("ATSH7DF", "ATI", "ATSH7DF"), after.take(3), "re-sync, then the restore again")
+        assertTrue(after.drop(3).any(::isPoll), "polling resumes after the restore")
+        assertTrue(readings.isNotEmpty())
+    }
+
+    // #91: the lease's time-to-live counts from when its last request finished, not when it was queued.
+    @Test
+    fun theLeaseTimerStartsWhenARequestFinishes() = runTest {
+        val van = van()
+        val link = AdapterLink(van, backgroundScope)
+        link.connectVan()
+        val lease = link.lease(ttlMs = 1_000)
+        van.faults = FaultScript.lateOnce("22F190", 900)
+        lease.send(SafeCommand.diagRead("22F190"), timeoutMs = 2_000)   // finishes about 920 ms after it was queued
+        advanceTimeBy(600)
+        assertTrue(link.leased.value, "still within 1 s of the request finishing")
+        lease.send(SafeCommand.diagRead("22F190"))
+    }
+
+    // #91: index.html waits 400 ms after ATZ for the adapter to restart.
+    @Test
+    fun connectWaitsAfterTheReset() = runTest {
+        val van = van()
+        AdapterLink(van, backgroundScope).connectVan()
+        val atz = van.received.indexOf("ATZ")
+        assertTrue(van.receivedAt[atz + 1] - van.receivedAt[atz] >= 400)
+    }
+
+    // #91: a PID range that times out ends the scan instead of failing the connection.
+    @Test
+    fun aTimeoutEndsTheSupportedPidScan() = runTest {
+        val van = van(FaultScript { _, c -> if (c == "0120") Fault.Silent else Fault.None })
+        val info = AdapterLink(van, backgroundScope).connectVan()
+        assertTrue(0x0C in info.supported)
+        assertTrue(info.supported.all { it <= 0x20 })
     }
 }
