@@ -44,6 +44,20 @@ jobs:
         run: |
           git diff --exit-code -- android || { echo "::error::Fixtures are out of date. Run 'npm run fixtures' and commit the result."; exit 1; }
           test -z "$(git status --porcelain -- android)" || { git status --porcelain -- android; echo "::error::New fixture files are not committed. Run 'npm run fixtures'."; exit 1; }
+      # The hands-free assistant's offline English speech model (Vosk small en-US 0.15, Apache 2.0), ~41 MB.
+      # Pinned by SHA-256; StorageService unpacks it on the phone and uses "uuid" to notice a new model.
+      - name: Speech model for the assistant
+        env:
+          URL: https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          SHA256: 30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/model.zip" "$URL"
+          echo "$SHA256  $RUNNER_TEMP/model.zip" | sha256sum -c -
+          dest=android/app/src/main/assets/model-en-us
+          rm -rf "$dest" && mkdir -p "$dest"
+          unzip -q "$RUNNER_TEMP/model.zip" -d "$RUNNER_TEMP/model"
+          cp -r "$RUNNER_TEMP"/model/vosk-model-small-en-us-0.15/. "$dest"/
+          echo "$SHA256" > "$dest/uuid"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with: { distribution: temurin, java-version: 17 }
       # The Gradle wrapper (android/gradlew) pins Gradle and checks its download; setup-gradle caches it
