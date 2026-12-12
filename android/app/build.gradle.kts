@@ -15,7 +15,23 @@ android {
         versionName = "0.1"
     }
 
+    // Test builds from main are signed with one fixed key (GitHub secrets), so each one installs over the last.
+    // Elsewhere (local builds, pull requests) the usual per-machine debug key is used.
+    val testKeystore = System.getenv("MYVAN_TEST_KEYSTORE")
+    if (testKeystore != null) {
+        signingConfigs.create("test") {
+            storeFile = file(testKeystore)
+            storeType = "pkcs12"
+            storePassword = System.getenv("MYVAN_TEST_KEYSTORE_PASSWORD")
+            keyAlias = "myvan-test"
+            keyPassword = System.getenv("MYVAN_TEST_KEYSTORE_PASSWORD")
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfigs.findByName("test")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
