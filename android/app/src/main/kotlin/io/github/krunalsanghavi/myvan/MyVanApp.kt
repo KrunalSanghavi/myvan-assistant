@@ -3,7 +3,7 @@ package io.github.krunalsanghavi.myvan
 import android.app.Application
 import android.content.Context
 import io.github.krunalsanghavi.myvan.core.bluetooth.AdapterUnavailable
-import io.github.krunalsanghavi.myvan.core.bluetooth.BleTransport
+import io.github.krunalsanghavi.myvan.core.bluetooth.AdapterConnection
 import io.github.krunalsanghavi.myvan.core.data.DeviceSettings
 import io.github.krunalsanghavi.myvan.core.data.MyVanDatabase
 import io.github.krunalsanghavi.myvan.core.data.RoomCheckpointStore
@@ -41,7 +41,7 @@ class AppGraph(private val context: Context) : LoggerDeps {
         if (demo) return FakeVanTransport(scope, System::currentTimeMillis)
         val a = settings.config.value.adapter ?: throw AdapterUnavailable("Pick your adapter first.")
         // The first quick tries connect directly; after that, wait for the adapter to come in range.
-        return BleTransport.connect(context, a.address, autoConnect = attempt >= 4)
+        return AdapterConnection.connect(context, a.address, a.name, autoConnect = attempt >= 4)
     }
 
     /** Turns the auto-start triggers on or off to match the settings (section 3). */

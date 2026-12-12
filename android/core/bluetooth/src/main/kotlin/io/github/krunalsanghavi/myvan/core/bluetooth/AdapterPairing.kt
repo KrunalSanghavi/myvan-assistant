@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.companion.AssociationInfo
 import android.companion.AssociationRequest
+import android.companion.BluetoothDeviceFilter
 import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
 import android.content.Context
@@ -28,7 +29,10 @@ object AdapterPairing {
     fun pick(context: Context, executor: Executor, launch: (IntentSender) -> Unit, onPicked: (Picked) -> Unit, onFailed: (String) -> Unit) {
         val cdm = context.getSystemService(CompanionDeviceManager::class.java) ?: return onFailed("This phone can't pair companion devices.")
         val request = AssociationRequest.Builder()
+            // Both kinds: Bluetooth Low Energy adapters, and classic ones. Dual-mode adapters such as the vLinker
+            // appear as two devices ("IOS-Vlink" is the Low Energy side, "Android-Vlink" the classic side).
             .addDeviceFilter(BluetoothLeDeviceFilter.Builder().build())
+            .addDeviceFilter(BluetoothDeviceFilter.Builder().build())
             .setSingleDevice(false)
             .build()
         cdm.associate(request, executor, object : CompanionDeviceManager.Callback() {

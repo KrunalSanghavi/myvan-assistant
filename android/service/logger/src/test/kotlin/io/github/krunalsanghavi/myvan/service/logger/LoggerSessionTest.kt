@@ -92,6 +92,27 @@ class LoggerSessionTest {
         assertNull(cps.cp)
     }
 
+    // The owner saw "Reconnecting" with no idea why: the status now carries the last problem.
+    @Test
+    fun reconnectingSaysWhy() = runTest {
+        var first: FakeVanTransport? = null
+        val s = session(Drives(), Checkpoints()) { attempt ->
+            if (first == null) FakeVanTransport(backgroundScope, { testScheduler.currentTime }).also { first = it }
+            else throw IOException("Couldn't reach the adapter over classic Bluetooth (read failed)")
+        }
+        backgroundScope.async { s.run() }
+        advanceTimeBy(30_000)
+        first!!.close()
+        advanceTimeBy(1_000)
+        assertEquals("The adapter disconnected.", assertIs<SessionStatus.Reconnecting>(s.state.value.status).why)
+        advanceTimeBy(5_000)
+        assertEquals("Couldn't reach the adapter over classic Bluetooth (read failed)", assertIs<SessionStatus.Reconnecting>(s.state.value.status).why)
+        assertEquals(
+            "Lost the adapter. Reconnecting… (Couldn't reach the adapter over classic Bluetooth (read failed))",
+            LoggerService.statusText(s.state.value),
+        )
+    }
+
     // PR 3, section 3: a trigger fired but the van isn't really on (the adapter answers, the van doesn't).
     @Test
     fun anAutoStartWithTheVanOffEndsWithinAboutAMinute() = runTest {
