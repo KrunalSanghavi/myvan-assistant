@@ -65,7 +65,7 @@ object SyncFormat {
             if (maxOf(lt, rt) != 0L) mtimes[k] = maxOf(lt, rt)
             data[k] = when (k.replace(CAR_PREFIX, "")) {
                 "drives" -> JsonArray(unionBy(win, lose, "t").sortedBy { num(it.jsonObject["t"]) }.takeLast(400))
-                "services" -> JsonArray(unionBy(win, lose, "id").filter { (tomb[key(it.jsonObject["id"])] ?: 0L) == 0L })
+                "services" -> JsonArray(unionBy(win, lose, "id").filter { (tomb[tombKey(it.jsonObject["id"])] ?: 0L) == 0L })
                 else -> win ?: JsonNull
             }
         }
@@ -88,6 +88,12 @@ object SyncFormat {
     private fun key(e: JsonElement?): String = when (e) {
         is JsonPrimitive -> (if (e.isString) "s:" else "n:") + (if (e.isString) e.content else jsNumber(e.content))
         null -> ""
+        else -> e.toString()
+    }
+
+    /** `tomb[s.id]` in JS: the id as a property name. */
+    private fun tombKey(e: JsonElement?): String = when (e) {
+        is JsonPrimitive -> if (e.isString) e.content else jsNumber(e.content)
         else -> e.toString()
     }
 
