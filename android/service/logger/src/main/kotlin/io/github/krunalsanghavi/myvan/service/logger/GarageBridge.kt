@@ -17,8 +17,8 @@ object GarageBridge {
 
     @Volatile private var adapter: GarageAdapter? = null
 
-    internal fun attach(link: AdapterLink, info: VanInfo) {
-        adapter = GarageAdapter(link, info, parked = { (LoggerController.state.value.values["speed"] ?: 0.0) < 1.0 })
+    internal fun attach(link: AdapterLink, info: VanInfo, onReading: (String, Double) -> Unit) {
+        adapter = GarageAdapter(link, info, parked = { (LoggerController.state.value.values["speed"] ?: 0.0) < 1.0 }, onReading = onReading)
         _connected.value = true
     }
 

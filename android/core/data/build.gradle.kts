@@ -16,6 +16,9 @@ android {
 
 kotlin { jvmToolchain(17) }
 
+// The database's schema for each version is committed (PR 6), so a later change must come with a migration.
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
 dependencies {
     api(project(":core:domain"))
     implementation(libs.androidx.room.runtime)

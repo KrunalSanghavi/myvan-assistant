@@ -138,12 +138,18 @@ class LoggerSession(
         return if (s.size % 2 == 1) s[m] else (s[m - 1] + s[m]) / 2
     }
 
+    /** A new value for the screens and alerts. */
+    private fun show(key: String, value: Double) = _state.update { s ->
+        val values = s.values + (key to shown(key, value))
+        s.copy(values = values, alerts = Rules.evaluate(values, fuelRaw.size))
+    }
+
     /** Talks to the van until the link ends. Null means "lost: reconnect"; anything else ends the session. */
     private suspend fun record(transport: ByteTransport): EndReason? = coroutineScope {
         val link = AdapterLink(transport, this)
         try {
             val info = link.connectVan(resetPauseMs)
-            if (garage) GarageBridge.attach(link, info)
+            if (garage) GarageBridge.attach(link, info) { k, v -> show(k, v) }
             reachedVan = true
             everReachedVan = true
             var lastCp = clock()
@@ -154,10 +160,7 @@ class LoggerSession(
                 val now = clock()
                 tracker.tick(now)
                 flush()
-                _state.update { s ->
-                    val values = s.values + (r.key to shown(r.key, r.value))
-                    s.copy(values = values, alerts = Rules.evaluate(values, fuelRaw.size))
-                }
+                show(r.key, r.value)
                 val d = tracker.drive
                 setStatus(if (d != null) SessionStatus.Recording(d.start, d.gapSec) else SessionStatus.WaitingForEngine)
                 if (persist && now - lastCp >= checkpointMs) {

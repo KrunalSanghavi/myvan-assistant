@@ -117,4 +117,52 @@ class LoggerSessionTest {
             assertEquals(sleep, "ATLP" in van.received, "sleep=$sleep")
         }
     }
+
+    // PR 6 soak (section 6): a long drive with bad replies, silences, late answers, four Bluetooth drops and
+    // the app killed between checkpoints still ends up as one drive that picks up where it left off.
+    @Test
+    fun soakGarbageDropsAndAKillStillMakeOneDrive() = runTest {
+        val drives = Drives()
+        val cps = Checkpoints()
+        val rnd = java.util.Random(85)
+        val faults = FaultScript { _, c ->
+            val x = rnd.nextInt(1000)
+            when {
+                c.startsWith("AT") -> Fault.None
+                x < 20 -> Fault.Reply("CAN ERROR")
+                x < 40 -> Fault.Reply("41 0C")
+                x < 55 -> Fault.Reply("#@!?\u0000\u00FF")
+                x < 70 -> Fault.Silent
+                x < 80 -> Fault.Late(4_000)
+                else -> Fault.None
+            }
+        }
+        val vans = mutableListOf<FakeVanTransport>()
+        val connect: suspend (Int) -> ByteTransport = { FakeVanTransport(backgroundScope, { testScheduler.currentTime }, faults = faults).also { vans += it } }
+        var s = session(drives, cps, connect)
+        var run = backgroundScope.async { s.run() }
+        advanceTimeBy(120_000)
+        val start = assertIs<SessionStatus.Recording>(s.state.value.status).since
+        repeat(4) {
+            advanceTimeBy(240_000)
+            vans.last().close()   // Bluetooth dropped
+        }
+        advanceTimeBy(25_000)
+        assertIs<SessionStatus.Recording>(s.state.value.status, "reconnected after every drop")
+        // Killed: nothing runs after this, so only the last regular checkpoint survives.
+        val lastCheckpoint = cps.cp?.copy()
+        run.cancel()
+        advanceTimeBy(100)
+        cps.cp = lastCheckpoint
+        assertNotNull(lastCheckpoint, "a checkpoint was saved during the drive")
+        s = session(drives, cps, connect)
+        run = backgroundScope.async { s.run() }
+        advanceTimeBy(60_000)
+        val again = assertIs<SessionStatus.Recording>(s.state.value.status)
+        assertEquals(start, again.since, "the same drive carried on after the kill")
+        assertTrue(drives.saved.isEmpty(), "no extra drives were split off: ${drives.saved.size}")
+        assertTrue(again.gapSec < 240, "time missed stays small: ${again.gapSec} s")
+        assertTrue(vans.size >= 6, "connected again after each drop and the kill: ${vans.size}")
+        run.cancel()
+    }
 }

@@ -11,7 +11,16 @@ import kotlinx.coroutines.sync.withLock
  * on the first request and only while [parked]. While the van moves, the lease is let go and nothing is sent.
  * When the lease ends, the link puts the adapter back as the logger set it up.
  */
-class GarageAdapter(private val link: AdapterLink, private val info: VanInfo, private val parked: () -> Boolean) {
+class GarageAdapter(
+    private val link: AdapterLink,
+    private val info: VanInfo,
+    private val parked: () -> Boolean,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Speed and coolant read during the lease, so the logger's screens and alerts stay current. */
+    private val onReading: (key: String, value: Double) -> Unit = { _, _ -> },
+) {
+    private var speedAt = Long.MIN_VALUE / 2
+    private var ectAt = Long.MIN_VALUE / 2
     private val lock = Mutex()
     private var lease: AdapterLink.Lease? = null
 
@@ -45,6 +54,10 @@ class GarageAdapter(private val link: AdapterLink, private val info: VanInfo, pr
         repeat(2) {
             val l = lease ?: link.lease(ttlMs = 60_000, restore = restore).also { lease = it }
             try {
+                if (!stillParked(l)) {
+                    release()
+                    return@withLock "NO DATA"
+                }
                 return@withLock l.send(safe, timeout)
             } catch (e: LeaseExpired) {
                 lease = null
@@ -55,6 +68,35 @@ class GarageAdapter(private val link: AdapterLink, private val info: VanInfo, pr
             }
         }
         "NO DATA"
+    }
+
+    /**
+     * Polling is paused during the lease, so the logger's speed goes stale. Every 2 seconds the lease reads
+     * the speed itself and lets go as soon as the van moves; every 10 seconds it also reads the coolant, so
+     * an overheating alert still fires during a long finder run (#91).
+     */
+    private suspend fun stillParked(l: AdapterLink.Lease): Boolean {
+        val now = clock()
+        if (now - ectAt >= 10_000) {
+            ectAt = now
+            read(l, 0x05)?.let { onReading("ect", it - 40.0) }
+        }
+        if (now - speedAt < 2_000) return true
+        speedAt = now
+        val speed = read(l, 0x0D)?.toDouble() ?: return true
+        onReading("speed", speed)
+        return speed < 1
+    }
+
+    /** Byte A of a mode 01 reply, or null. */
+    private suspend fun read(l: AdapterLink.Lease, pid: Int): Int? = try {
+        ElmCodec.parse(l.send(SafeCommand.current(pid), 1_000)).firstOrNull { it.bytes.size >= 3 && it.bytes[0] == 0x41 && it.bytes[1] == pid }?.bytes?.get(2)
+    } catch (e: ElmTimeout) {
+        null
+    } catch (e: BusFault) {
+        null
+    } catch (e: UnableToConnect) {
+        null
     }
 
     /** Ends the lease (the page closed, or the van started moving). Polling resumes. */
