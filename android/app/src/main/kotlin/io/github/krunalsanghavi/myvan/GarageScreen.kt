@@ -1,13 +1,18 @@
 package io.github.krunalsanghavi.myvan
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.print.PrintManager
+import android.speech.RecognizerIntent
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +47,7 @@ import androidx.webkit.WebViewClientCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.github.krunalsanghavi.myvan.core.sync.GarageData
+import io.github.krunalsanghavi.myvan.service.logger.AlertVoice
 import io.github.krunalsanghavi.myvan.service.logger.GarageBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,7 +78,9 @@ private data class PageView(val v: String = "health", val tab: String = "health"
  * this screen gives it the app's tabs, title and back button instead, so there is one set of bars.
  * It loads only bundled content, with file and content access off. Its one channel to the app (`myvanNative`)
  * is open only to the app's own origin, and every adapter request on it goes through [GarageBridge]'s allowlist.
- * Links to other sites open in the browser.
+ * Links to other sites open in the browser. A WebView can't use the microphone or speak, so the page's mic opens
+ * the phone's own speech-to-text window (the app itself needs no microphone permission), and spoken answers use
+ * the phone's own voice, as alerts do.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -83,12 +91,21 @@ fun GarageScreen(data: GarageData, onHome: () -> Unit, modifier: Modifier = Modi
     val web = remember { arrayOfNulls<WebView>(1) }
     val buffer = remember { StringBuilder() }
     var view by remember { mutableStateOf(PageView()) }
+    val voice = remember { arrayOfNulls<AlertVoice>(1) }
 
     fun post(m: JsonObject) = page[0]?.postMessage(m.toString())
     fun state(connected: Boolean) = buildJsonObject { put("t", "state"); put("connected", connected) }
 
     LaunchedEffect(Unit) { GarageBridge.connected.collect { post(state(it)) } }
-    DisposableEffect(Unit) { onDispose { GarageBridge.release(); scope.cancel() } }
+    DisposableEffect(Unit) { onDispose { GarageBridge.release(); voice[0]?.shutdown(); scope.cancel() } }
+    fun heard(text: String?, error: String? = null) = post(buildJsonObject {
+        put("t", "heard")
+        if (text != null) put("text", text) else put("error", error ?: "no-speech")
+    })
+    val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+        if (r.resultCode == Activity.RESULT_OK && !text.isNullOrEmpty()) heard(text) else heard(null, "no-speech")
+    }
     // The phone's back button steps back inside the Garage first (a panel, then a screen), then leaves it.
     BackHandler(enabled = view.back) { post(buildJsonObject { put("t", "back") }) }
 
@@ -157,6 +174,20 @@ fun GarageScreen(data: GarageData, onHome: () -> Unit, modifier: Modifier = Modi
                                     back = (m["back"] as? JsonPrimitive)?.booleanOrNull == true,
                                 )
                                 "home" -> onHome()
+                                "listen" -> {
+                                    voice[0]?.hush()
+                                    val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+                                        .putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask about your van")
+                                    try { listen.launch(ask) } catch (_: ActivityNotFoundException) { heard(null, "unavailable") }
+                                }
+                                "say" -> str("s")?.takeIf { it.isNotBlank() }?.let { words ->
+                                    val v = voice[0] ?: AlertVoice(context).also { voice[0] = it }
+                                    v.hush()
+                                    v.say(words)
+                                }
+                                "hush" -> voice[0]?.hush()
                                 "print" -> web[0]?.let { w ->
                                     val pm = context.getSystemService(PrintManager::class.java)
                                     runCatching { pm?.print("MyVan health report", w.createPrintDocumentAdapter("MyVan health report"), null) }

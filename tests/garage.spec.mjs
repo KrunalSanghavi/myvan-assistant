@@ -93,6 +93,28 @@ test("prints and shares the health report through the phone", async ({ page }) =
   expect(sent[1].text).toContain("SUMMARY");
 });
 
+test("listens and speaks through the phone, not the WebView", async ({ page }) => {
+  await fakeApp(page, { connected: false });
+  await page.goto("index.html");
+  await page.locator('#view-health [data-go="ask"]').click();
+  const mic = page.locator("#askForm .mic");
+  await expect(mic).toBeVisible();
+  // The app opens the phone's speech-to-text; what it heard is asked, and the answer is said by the app.
+  await mic.click();
+  await expect.poll(() => page.evaluate(() => window.__sent.some(m => m.t === "listen"))).toBe(true);
+  await page.evaluate(() => window.__app.reply({ t: "heard", text: "What maintenance is due?" }));
+  await expect(page.locator("#askOut")).not.toBeEmpty();
+  await expect.poll(() => page.evaluate(() => (window.__sent.find(m => m.t === "say") || {}).s || "")).not.toBe("");
+  // Nothing heard: a plain message, never a Chrome setting.
+  await mic.click();
+  await page.evaluate(() => window.__app.reply({ t: "heard", error: "unavailable" }));
+  await expect(page.locator("#askOut")).toContainText("no speech-to-text");
+  await expect(page.locator("#askOut")).not.toContainText("Chrome");
+  await page.locator("#askSpeak").check();
+  await page.locator("#askSpeak").uncheck();
+  expect(await page.evaluate(() => window.__sent.some(m => m.t === "hush"))).toBe(true);
+});
+
 test("shares the phone's drives, and passes changes back to the phone", async ({ page }) => {
   const t = Date.now() - 3600e3;
   await fakeApp(page, { connected: false, drives: [{ t, dur: 900, km: 12.5, fuelL: 1.1, maxRpm: 3100, maxEct: 92, avgSpeed: 50, idleSec: 60 }] });
