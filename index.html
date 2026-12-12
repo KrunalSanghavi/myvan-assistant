@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-xwlNcB84BkpCSje4o8mHI35WIig2KLw3a3olxLn4gX0='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://vpic.nhtsa.dot.gov https://api.nhtsa.gov https://www.googleapis.com https://oauth2.googleapis.com https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://api.x.ai; manifest-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-6rrY5MPE8pNzTnG5wkQ0i/bDtL1oFusCpi7Rq0P5o50='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://vpic.nhtsa.dot.gov https://api.nhtsa.gov https://www.googleapis.com https://oauth2.googleapis.com https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://api.x.ai; manifest-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MyVan Assistant</title>
 <meta name="description" content="Live OBD-II health monitor and troubleshooting for a 2018 Honda Odyssey">
@@ -343,6 +343,12 @@ textarea{width:100%;min-height:96px;border:1px solid var(--line);border-radius:1
 .nativeOnly { display: none; }
 .native .nativeOnly { display: block; }
 .native #driveRow, .native #clearBtn, .native #syncGroup .panel { display: none !important; }
+/* The app has its own title, tabs and back button, so the Garage shows only each screen's content. It also has its
+   own connection, sync, spoken alerts and recording, so those parts of the page are hidden too. */
+.native header.top, .native nav.tabs, .native #view-more .conn, .native #installBtn, .native #syncGroup, .native #backupPanel,
+.native #appearGroup, .native #adapterHelp, .native #powerHelp, .native #speakPanel, .native #speakNavRow, .native #logRow { display: none !important; }
+.native .app { padding-block: 12px 24px; }
+.native body { padding-left: 0; }
 </style>
 </head>
 <body>
@@ -463,8 +469,8 @@ textarea{width:100%;min-height:96px;border:1px solid var(--line);border-radius:1
       <div class="rows">
         <button class="nrow" type="button" data-go="readings"><span>All readings</span><span class="v muted" id="moreReadCount"></span></button>
         <button class="nrow" type="button" data-go="checks"><span>Alerts this session</span><span class="v" id="checkBadge"></span></button>
-        <button class="nrow" type="button" data-go="checks"><span>Spoken alerts</span><span class="v muted" id="speakRow"></span></button>
-        <button class="nrow" type="button" data-go="log"><span>Session log and adapter traffic</span><span class="v muted" id="moreLogCount"></span></button>
+        <button class="nrow" type="button" data-go="checks" id="speakNavRow"><span>Spoken alerts</span><span class="v muted" id="speakRow"></span></button>
+        <button class="nrow" type="button" data-go="log" id="logRow"><span>Session log and adapter traffic</span><span class="v muted" id="moreLogCount"></span></button>
         <button class="nrow" type="button" id="finderRow"><span>Honda data finder (odometer)</span><span class="v muted">Read-only</span></button>
       </div></div>
     <div class="panel stack" style="gap:12px">
@@ -472,7 +478,7 @@ textarea{width:100%;min-height:96px;border:1px solid var(--line);border-radius:1
       <p class="muted" style="font-size:.88rem">Self-tests the engine computer runs while you drive. After codes are cleared or the battery is disconnected they reset to "Not ready" and finish over a few days of normal driving.</p>
       <div class="monitors" id="monOut"><div class="empty" style="grid-column:1/-1">Connect to see monitor status.</div></div>
     </div>
-    <div class="panel stack" style="gap:12px">
+    <div class="panel stack" id="backupPanel" style="gap:12px">
       <h3>Backup and restore</h3>
       <p class="muted" style="font-size:.88rem">Save your drive history, maintenance, code notes and settings to a file. Restore it on a new phone, or after clearing the browser's data, so nothing is lost. The demo van's simulated drives aren't included.</p>
       <div class="row"><button class="btn" id="backupBtn" type="button">Back up to a file</button><button class="btn" id="restoreBtn" type="button">Restore from a file</button><input type="file" id="restoreIn" accept=".json,application/json" hidden aria-label="Backup file"></div>
@@ -488,17 +494,17 @@ textarea{width:100%;min-height:96px;border:1px solid var(--line);border-radius:1
       </div></div>
     <div class="group"><span class="label">Units</span>
       <div class="seg full" role="group" aria-label="Units"><button id="uUS" type="button">°F · mph · mi</button><button id="uMet" type="button">°C · km/h · km</button></div></div>
-    <div class="group"><span class="label">Appearance</span>
+    <div class="group" id="appearGroup"><span class="label">Appearance</span>
       <div class="seg full" role="group" aria-label="Appearance"><button id="thAuto" type="button">Auto</button><button id="thLight" type="button">Light</button><button id="thDark" type="button">Dark</button></div>
       <span class="muted" style="font-size:.84rem;padding-left:4px">Auto follows your phone: light by day, dark when your phone switches to dark mode.</span></div>
     <div class="group"><span class="label">Help</span>
-    <details class="help"><summary>Adapter setup</summary><div class="prose">
+    <details class="help" id="adapterHelp"><summary>Adapter setup</summary><div class="prose">
       <ul>
         <li><b>Phone:</b> use a Bluetooth LE adapter, such as a Vgate iCar Pro BLE or OBDLink CX, in Chrome on Android. Older "classic Bluetooth" ELM327 adapters can't be reached from a browser. On iPhone, use the Bluefy browser, since Safari and Chrome on iOS have no Bluetooth support.</li>
         <li><b>Laptop:</b> a USB ELM327 adapter or a Bluetooth LE adapter, in Chrome or Edge. Most USB adapters run at 38400 baud; try 115200 if it won't answer.</li>
         <li>The OBD-II port is under the dash, left of the steering column. Turn the ignition on (engine on for live data) before connecting.</li>
       </ul></div></details>
-    <details class="help"><summary>Adapter power and the van's battery</summary><div class="prose">
+    <details class="help" id="powerHelp"><summary>Adapter power and the van's battery</summary><div class="prose">
       <p>The OBD-II port has power even with the van off, so a plugged-in adapter always draws a little current. MyVan Assistant keeps that low:</p>
       <ul>
         <li>When you tap <b>Disconnect</b>, it sends the adapter a low-power command (ATLP) before letting go. Adapters with a genuine ELM327-type chip go to sleep right away; clones that don't support it ignore it.</li>
@@ -1045,8 +1051,21 @@ if (NATIVE) {
       if (!m.connected && nativeLink.t && nativeLink.t.onClose) nativeLink.t.onClose();
       else if (m.connected && !state.conn && !connectBusy) connect("native");
       else if (!state.conn) renderConnect();
+    } else if (m.t === "show" && m.v !== "live" && TAB_OF[m.v] === m.v) {
+      // One of the app's Garage tabs: that screen becomes the start of the back history.
+      while (sheets.length) closeSheet(true);
+      history.replaceState({ v: m.v, d: 0, sheet: 0 }, "");
+      show(m.v, true);
+    } else if (m.t === "back") {
+      const st = history.state || {};
+      if (sheets.length || st.d > 0) history.back();
+      else if (TAB_OF[current] !== current) show(TAB_OF[current] === "live" ? "health" : TAB_OF[current]);
     }
   };
+}
+// Tells the app which screen is showing, so its title, tabs and back button follow the page.
+function nativeView() {
+  if (NATIVE) nativeSend({ t: "view", v: current, tab: TAB_OF[current], title: TITLES[current], back: sheets.length > 0 || TAB_OF[current] !== current });
 }
 
 /* ---------- connection flow ---------- */
@@ -1206,7 +1225,7 @@ async function readMonitors() {
   renderMonitors(); renderStrip();
 }
 async function readCodes() {
-  if (!state.elm) { renderCodes("Connect to the van first."); return; }
+  if (!state.elm) { renderCodes(NATIVE ? "Start recording on MyVan's Home first, then read codes here." : "Connect to the van first."); return; }
   $("#readBtn").disabled = true; renderCodes("Reading codes…");
   const res = { stored: [], pending: [], permanent: [] };
   for (const [cmd, key, sid] of [["03", "stored", 0x43], ["07", "pending", 0x47], ["0A", "permanent", 0x4A]]) {
@@ -1789,6 +1808,7 @@ function openSheet(html, refresh) {
   sheetRefresh = refresh || null;
   history.pushState(Object.assign({}, history.state, { sheet: sheets.length }), "");
   if (close) close.focus();
+  nativeView();
 }
 // fromHistory: the back button already moved history; otherwise step history back to match.
 function closeSheet(fromHistory) {
@@ -1799,6 +1819,7 @@ function closeSheet(fromHistory) {
   sheetRefresh = below ? below.refresh : null;
   try { if (s.lastFocus && s.lastFocus.isConnected) s.lastFocus.focus(); } catch {}
   if (!fromHistory && history.state && history.state.sheet) history.back();
+  nativeView();
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape" && sheets.length) closeSheet(); });
 
@@ -3362,7 +3383,7 @@ function renderReport() {
   const m = reportModel(reportOpts());
   $("#reportDoc").innerHTML = reportBodyHtml(m);
   $("#repEmail").href = reportMailto(m);
-  $("#repShare").textContent = canShareFiles() ? "Share" : "Download";
+  $("#repShare").textContent = NATIVE || canShareFiles() ? "Share" : "Download";
   const stale = [!state.codes && "trouble codes", !state.m06 && "self-tests"].filter(Boolean);
   $("#repFresh").innerHTML = stale.length ? `<div class="notice warn"><b>Not read yet: ${stale.join(" and ")}.</b> ${state.elm ? `<button class="btn small" id="repRefresh" type="button" style="margin-left:6px">Read them now</button>` : "Connect to the van and read them so the report is complete."}</div>` : "";
   const rb = $("#repRefresh");
@@ -4042,7 +4063,8 @@ const TITLES = { live: "MyVan Assistant", readings: "All readings", ask: "Ask ab
 // Each screen change is a history entry ({ v, d: depth }), so back returns to the previous screen.
 // Tapping Home rewinds to the first entry; back on Home leaves the app.
 function show(v, fromHistory) {
-  if (!TAB_OF[v]) v = "live";
+  if (!TAB_OF[v]) v = NATIVE ? "health" : "live";
+  if (NATIVE && v === "live") { nativeSend({ t: "home" }); return; }   // the app's own Home connects and records
   if (!fromHistory) {
     while (sheets.length) closeSheet(true);
     const st = history.state || { v: "live", d: 0 };
@@ -4064,6 +4086,7 @@ function show(v, fromHistory) {
   if (v === "more") { renderVehicle(); renderMonitors(); updateBadges(); renderRecalls(); renderAiSet(); }
   if (v === "log") { renderLogInfo(); $("#traffic").textContent = trafficLines.slice(-20).join("\n") || "Nothing yet."; }
   window.scrollTo(0, 0);
+  nativeView();
 }
 $("#spOff").onclick = () => setSpeak("off"); $("#spCrit").onclick = () => setSpeak("critical"); $("#spAll").onclick = () => setSpeak("all");
 $("#speakTest").onclick = testVoice;
@@ -4094,10 +4117,11 @@ $("#recallForm").onsubmit = e => { e.preventDefault(); if (!recallBusy) checkRec
 $("#recallVin").oninput = e => { const p = e.target.selectionStart; e.target.value = e.target.value.toUpperCase(); try { e.target.setSelectionRange(p, p); } catch {} };
 $("#repVin").onchange = e => { store.set("repVin", e.target.checked); renderReport(); };
 $("#repNotes").onchange = e => { store.set("repNotes", e.target.checked); renderReport(); };
-$("#repPrint").onclick = () => { renderReport(); window.print(); };
+$("#repPrint").onclick = () => { renderReport(); if (NATIVE) nativeSend({ t: "print" }); else window.print(); };
 $("#repEmail").onclick = () => { renderReport(); $("#repMsg").textContent = "Opening your email app with the report in the message."; };
 $("#repShare").onclick = async () => {
   const m = reportModel(reportOpts()), html = reportFileHtml(m), name = reportFileName();
+  if (NATIVE) { nativeSend({ t: "share", title: m.title, text: reportText(m) }); return; }   // the phone's own share menu
   if (canShareFiles()) {
     try { await navigator.share({ title: m.title, text: m.title + ". " + madeText(m) + ".", files: [new File([html], name, { type: "text/html" })] }); $("#repMsg").textContent = ""; }
     catch (e) { if (e && e.name !== "AbortError") $("#repMsg").textContent = "Couldn't share. Try Print or save as PDF instead."; }
@@ -4116,7 +4140,7 @@ addEventListener("beforeunload", e => { if (state.elm && state.mode !== "demo") 
 $("#finderRow").onclick = openFinder;
 $("#readBtn").onclick = readCodes;
 $("#clearBtn").onclick = () => {
-  if (!state.elm) { renderCodes("Connect to the van first."); return; }
+  if (!state.elm) { renderCodes(NATIVE ? "Start recording on MyVan's Home first, then read codes here." : "Connect to the van first."); return; }
   clearOpen = true; clearMsg = ""; renderClearConfirm();
 };
 $("#lookupForm").onsubmit = e => {
@@ -4233,6 +4257,7 @@ $("#appVer").textContent = APP_VERSION;
 applyEngine(); renderProfiles();
 state.m06 = savedSelfTests();
 renderConnect(); renderVehicle(); renderChecks(); renderMaint(); renderHealth(); renderRecalls(); renderSync();
+if (NATIVE) { TITLES.more = "Tools"; history.replaceState({ v: "health", d: 0, sheet: 0 }, ""); show("health", true); }
 if (NATIVE) nativeSend({ t: "hello" }); else if (authRedirected) afterSignIn(); else syncNow(false);
 </script>
 </body>
