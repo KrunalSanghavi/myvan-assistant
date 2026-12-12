@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "io.github.krunalsanghavi.myvan"
-        minSdk = 34
+        minSdk = 33 // Android 13: the dedicated van phone (#85)
         targetSdk = 35
         versionCode = 1
         versionName = "0.1"

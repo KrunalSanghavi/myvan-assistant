@@ -5,9 +5,9 @@
 **Basis:** architecture consult with Fable 5.2 on 2026-11-14, from reading the repo and from Android platform knowledge. Nothing has been built or run yet. Items marked *verify* need the van or a console check.
 
 **Owner's answers built in**
-- Phone: Google Pixel 11 Pro on current Android. Target the latest SDK; OEM battery-killer work is out of scope.
-- The phone is paired with the van's HandsFreeLink, and other people drive the van.
-- Distribution: a signed APK on GitHub Releases, sideloaded. Play Store is a possible later step.
+- Phone (changed 2026-12-12): the app runs on a **dedicated van phone**, an older Android 13 phone that stays in the van. The owner's own phone (Google Pixel 11 Pro) is managed by their employer, which blocks sideloading. Target the latest SDK, minSdk 33.
+- The owner's own phone is paired with the van's HandsFreeLink, and other people drive the van.
+- Distribution: a signed APK on GitHub Releases, sideloaded onto the van phone. Play Store is a possible later step (it would also reach the owner's own phone, if the employer allows personal Play apps).
 - The adapter test (advertising and `ATLP` wake) is planned for 2026-11-15. See section 0 for what it decides.
 
 ---
@@ -24,6 +24,8 @@ PR 1 and PR 2 do not depend on this test. **PR 3 (auto-start and sleep) must not
 5. Does the phone join HandsFreeLink at accessory, or only at ignition on? Before or after the adapter appears?
 6. Type `ATDPN` in the app's log: is the protocol 6 (11-bit) or 7 (29-bit)? After a finder run, do live readings resume? (Review item 6.)
 7. Does the van have Idle-Stop, and what does engine speed read during a stop? (Review item 2.)
+8. With the van phone plugged into a USB port: does that port get power only with ignition (or accessory) on, or all the time?
+9. With both phones paired to HandsFreeLink: which one does the van connect to, and does the van phone still connect when the owner's phone is in the van?
 
 **How each result changes the design**
 
@@ -33,6 +35,8 @@ PR 1 and PR 2 do not depend on this test. **PR 3 (auto-start and sleep) must not
 | Advertises all the time | Presence would fire whenever the phone is near the parked van. The head unit becomes the primary trigger; presence stays for its background privileges. |
 | Does not wake after `ATLP` until replugged | The app never sends `ATLP`. It relies on the adapter's own 30-minute sleep. |
 | Address changes | Pair by name and service UUID instead of address. |
+| USB port powered only with the van on | Charger plugged in becomes a second trigger on the van phone (`ACTION_POWER_CONNECTED`). |
+| The van connects only the owner's phone | The head unit trigger is dropped on the van phone; adapter presence and power remain. |
 
 ---
 
@@ -53,12 +57,12 @@ PR 1 and PR 2 do not depend on this test. **PR 3 (auto-start and sleep) must not
 ## 2. Background connection
 
 - **Service:** a foreground service of type `connectedDevice` with a permanent notification ("Recording this drive · 14 min") and a Stop action.
-- **SDK levels:** compile and target the latest stable SDK. minSdk 34 (Android 14), which covers the Pixel and any family phone from the last few years.
+- **SDK levels:** compile and target the latest stable SDK. minSdk 33 (Android 13), for the dedicated van phone. Everything below is available from Android 12 or 13, so the design does not change for it.
 - **Permissions:**
   - `BLUETOOTH_CONNECT`
   - `BLUETOOTH_SCAN` with `neverForLocation`
-  - `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_CONNECTED_DEVICE`
-  - `POST_NOTIFICATIONS`
+  - `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_CONNECTED_DEVICE` (the second is required from Android 14 and ignored on 13)
+  - `POST_NOTIFICATIONS` (asked once at Setup; Android 13 needs it for the recording notification)
   - `REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE`, `REQUEST_COMPANION_RUN_IN_BACKGROUND`, `REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND`
   - `INTERNET`, `WAKE_LOCK`
   - No location, no activity recognition, no boot-started service.
@@ -68,7 +72,8 @@ PR 1 and PR 2 do not depend on this test. **PR 3 (auto-start and sleep) must not
   - One serialised GATT queue, high connection priority while polling, 20-byte writes.
   - A partial wake lock only while the engine runs.
 - **Reconnect:** `close()` on every drop (including status 133), retry at 1, 2, 5 and 10 seconds, then `autoConnect=true`. The drive stays open, the gap goes in the existing `gapSec`/`partial` fields, and the drive ends after 5 minutes lost.
-- **Battery:** on the Pixel, the companion association plus the foreground service should be enough. Setup offers one deep link to set battery use to "Unrestricted".
+- **Battery:** the companion association plus the foreground service should be enough on a Pixel. The van phone may be from a maker that closes background apps harder; Setup offers one deep link to set battery use to "Unrestricted", and the van phone check (section 6) confirms it survives a long drive.
+- **Van phone care:** it stays plugged into the van's USB. A parked van gets hot, and heat ages old phone batteries; keep it out of direct sun and check it for swelling now and then.
 - **Checkpoint:** saved every 30 seconds, so any kill loses at most 30 seconds.
 
 ## 3. Auto-start
@@ -76,7 +81,8 @@ PR 1 and PR 2 do not depend on this test. **PR 3 (auto-start and sleep) must not
 | Trigger | Assessment |
 |---|---|
 | **CompanionDeviceManager presence on the adapter** | **Primary, pending the van test.** One system dialog. Android wakes the app when the adapter appears and allows a background service start. Works for any driver's phone that has the app. |
-| **Head unit `ACL_CONNECTED`** | **Fallback, registered alongside.** The owner's phone is paired with HandsFreeLink. A manifest receiver that costs no battery. |
+| **Head unit `ACL_CONNECTED`** | **Fallback, registered alongside.** Needs the van phone paired with HandsFreeLink too; the van test (item 9) shows whether the van still connects to it when the owner's phone is in the van. A manifest receiver that costs no battery. |
+| **Charger connected (`ACTION_POWER_CONNECTED`)** | **New for the van phone, if the USB port is switched (van test item 8).** The phone starts charging when the van starts. The companion association allows the background start. |
 | BLE scan with `PendingIntent` | Reserve. Needs re-arming after reboot or a Bluetooth toggle. |
 | Activity Recognition | Rejected. Slow, fires in any vehicle, needs another permission. |
 
@@ -184,7 +190,7 @@ Network security config cannot allowlist hosts by itself, which is why the inter
 
 **Sideloading (the chosen route)**
 - The APK is signed with one release key; the release notes carry its SHA-256 so a download can be checked.
-- The app makes no update check: that would be a new network call. The owner installs new versions from the Releases page.
+- The app makes no update check: that would be a new network call. The owner installs new versions on the van phone from the Releases page.
 - Google's planned verification of developers who distribute outside Play may apply; *verify* before the first public release.
 
 **If published on Play later**
@@ -222,6 +228,7 @@ Accessibility: TalkBack labels, text scaling to 200%, status never by colour alo
 - **Signing:** one release keystore, created once by the owner and stored in GitHub secrets, used from PR 2 on. Updates and Google sign-in both depend on the key never changing. Keep an offline copy.
 - **Release:** the existing Release workflow also builds the signed APK and attaches it with its checksum. `versionName` comes from `APP_VERSION`.
 - **Testing without the van:** golden fixtures on the JVM, plus a "Demo van" transport in debug builds. No emulator in CI.
+- **Van phone check (PR 2):** one real drive of 30 minutes or more with the van phone's screen off. The drive must be recorded without gaps the app did not cause; if the phone's maker closes the app, Setup gets that maker's extra battery steps.
 
 | PR | Scope | Label |
 |---|---|---|
@@ -309,7 +316,7 @@ Ranked by impact. Line numbers refer to `index.html` at v2.13 plus #84.
 - The van test may reorder the auto-start triggers or remove `ATLP` (section 0).
 - Two copies of the decode logic exist; the fixtures are the mitigation.
 - The signing key is a single point of failure: losing it means uninstalling and reinstalling the app.
-- Drives made without a phone running the app are missed.
+- Drives made without a phone running the app are missed. The dedicated van phone narrows this to times it is unplugged, switched off or out of the van.
 
 **Questions for the owner**
 1. Is leaving clear-codes out of the Android app acceptable?
