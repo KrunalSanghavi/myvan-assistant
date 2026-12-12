@@ -1,4 +1,4 @@
-import { test, expect, tab, readStorage } from "./fixtures.mjs";
+import { test, expect, readStorage } from "./fixtures.mjs";
 
 // #85: inside the Android app the page is the parked-only Garage. A fake app channel (myvanNative) answers
 // through the demo emulator, shares the phone's saved data and records what the page sends back.
@@ -34,9 +34,63 @@ test("reads the van through the app, and hides what the app does itself", async 
   const cmds = await page.evaluate(() => window.__sent.filter(m => m.t === "tx").map(m => m.s.trim()));
   expect(cmds).toContain("ATZ");
   expect(cmds).toContain("0100");
-  await tab(page, "More");
-  await expect(page.getByText("On the van phone, cloud sync is in MyVan's Settings.")).toBeVisible();
-  await expect(page.locator("#syncOut")).toBeHidden();
+  await page.evaluate(() => window.__app.reply({ t: "show", v: "more" }));
+  await expect(page.locator("#view-more")).toBeVisible();
+  for (const id of ["#syncGroup", "#backupPanel", "#installBtn", "#appearGroup", "#logRow", "#speakNavRow"]) await expect(page.locator(id)).toBeHidden();
+  await expect(page.locator("#recallForm")).toBeVisible();
+});
+
+test("has no bars of its own: the app's title, tabs and back button drive it", async ({ page }) => {
+  await fakeApp(page, { connected: false });
+  await page.goto("index.html");
+  const views = () => page.evaluate(() => window.__sent.filter(m => m.t === "view"));
+  const last = async () => (await views()).at(-1);
+  // It opens on Health, with the web app's header and tab bar hidden.
+  await expect(page.locator("#view-health")).toBeVisible();
+  await expect(page.locator("header.top")).toBeHidden();
+  await expect(page.locator("nav.tabs")).toBeHidden();
+  await expect.poll(last).toMatchObject({ v: "health", tab: "health", back: false });
+  // The app's Codes tab.
+  await page.evaluate(() => window.__app.reply({ t: "show", v: "codes" }));
+  await expect(page.locator("#view-codes")).toBeVisible();
+  await expect.poll(last).toMatchObject({ v: "codes", back: false });
+  await page.locator("#readBtn").click();
+  await expect(page.locator("#codesOut")).toContainText("Start recording on MyVan's Home first");
+  // A screen inside Health asks for the app's back button, and the app's back returns to Health.
+  await page.evaluate(() => window.__app.reply({ t: "show", v: "health" }));
+  await page.locator('#view-health [data-go="history"]').click();
+  await expect(page.locator("#view-history")).toBeVisible();
+  await expect.poll(last).toMatchObject({ v: "history", title: "Drive history", back: true });
+  await page.evaluate(() => window.__app.reply({ t: "back" }));
+  await expect(page.locator("#view-health")).toBeVisible();
+  await expect.poll(last).toMatchObject({ v: "health", back: false });
+  // A panel asks for back too, and back closes it first.
+  await page.evaluate(() => window.__app.reply({ t: "show", v: "codes" }));
+  await page.locator("#lookupIn").fill("P0171");
+  await page.locator("#lookupForm button").click();
+  await expect(page.locator(".sheet")).toBeVisible();
+  await expect.poll(last).toMatchObject({ v: "codes", back: true });
+  await page.evaluate(() => window.__app.reply({ t: "back" }));
+  await expect(page.locator(".sheet")).toHaveCount(0);
+  await expect(page.locator("#view-codes")).toBeVisible();
+  await expect.poll(last).toMatchObject({ v: "codes", back: false });
+  // "Connect" sends the owner to the app's Home, where recording starts.
+  await page.evaluate(() => window.__app.reply({ t: "show", v: "health" }));
+  await page.locator("#m06Btn").click();
+  await expect.poll(() => page.evaluate(() => window.__sent.some(m => m.t === "home"))).toBe(true);
+  await expect(page.locator("#view-health")).toBeVisible();
+});
+
+test("prints and shares the health report through the phone", async ({ page }) => {
+  await fakeApp(page, { connected: false });
+  await page.goto("index.html");
+  await page.locator('#view-health [data-go="report"]').click();
+  await expect(page.locator("#repShare")).toHaveText("Share");
+  await page.locator("#repPrint").click();
+  await page.locator("#repShare").click();
+  const sent = await page.evaluate(() => window.__sent.filter(m => m.t === "print" || m.t === "share"));
+  expect(sent.map(m => m.t)).toEqual(["print", "share"]);
+  expect(sent[1].text).toContain("SUMMARY");
 });
 
 test("shares the phone's drives, and passes changes back to the phone", async ({ page }) => {

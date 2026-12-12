@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
                             val drives by vm.drives.collectAsStateWithLifecycle()
                             DrivesScreen(drives, Modifier.padding(pad))
                         }
-                        2 -> GarageScreen(g.garageData, Modifier.padding(pad).fillMaxSize())
+                        2 -> GarageScreen(g.garageData, onHome = { tab = 0 }, modifier = Modifier.padding(pad).fillMaxSize())
                         else -> {
                             val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(g.settings) } })
                             val config by vm.config.collectAsStateWithLifecycle()
