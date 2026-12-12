@@ -22,7 +22,6 @@ dependencies {
 
     testImplementation(project(":core:testing"))
     testImplementation(libs.kotlin.test)
-    testImplementation(libs.kotlin.test.junit5)   // Android modules need the JUnit 5 variant named
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotlinx.coroutines.test)
