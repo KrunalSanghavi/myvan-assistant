@@ -40,7 +40,8 @@ class GarageAdapterTest {
         for (c in listOf("04", "1001", "1101", "14FFFFFF", "2701", "2EF190", "3101", "ATPP0CSV", "ATMA", "0A", "ATWS")) assertEquals("?", g.send(c), c)
         assertEquals(11, g.blocked)
         assertEquals(before, van.received.size, "nothing blocked reached the adapter")
-        assertTrue(g.send("ATRV").endsWith("V"))
+        val volts = g.send("ATRV")
+        assertTrue(volts.trim().endsWith("V"), volts)
     }
 
     @Test
