@@ -56,6 +56,13 @@ class AlertVoice(context: Context, private val onReady: (AlertVoice) -> Unit = {
         tts.speak(text, TextToSpeech.QUEUE_ADD, null, "myvan-${n++}")
     }
 
+    /** Stops anything being said or queued. */
+    fun hush() {
+        pending.clear()
+        if (ready) tts.stop()
+        audio.abandonAudioFocusRequest(focus)
+    }
+
     fun shutdown() {
         tts.stop()
         tts.shutdown()
