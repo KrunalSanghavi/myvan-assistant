@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -151,7 +152,8 @@ class MainActivity : ComponentActivity() {
                         NavigationBar {
                             Tab(tab == 0, "Home", R.drawable.ic_tab_home) { tab = 0 }
                             Tab(tab == 1, "Drives", R.drawable.ic_tab_drives) { tab = 1 }
-                            Tab(tab == 2, "Settings", R.drawable.ic_tab_settings) { tab = 2 }
+                            Tab(tab == 2, "Garage", R.drawable.ic_tab_garage) { tab = 2 }
+                            Tab(tab == 3, "Settings", R.drawable.ic_tab_settings) { tab = 3 }
                         }
                     },
                 ) { pad ->
@@ -168,6 +170,7 @@ class MainActivity : ComponentActivity() {
                             val drives by vm.drives.collectAsStateWithLifecycle()
                             DrivesScreen(drives, Modifier.padding(pad))
                         }
+                        2 -> GarageScreen(g.garageData, Modifier.padding(pad).fillMaxSize())
                         else -> {
                             val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(g.settings) } })
                             val config by vm.config.collectAsStateWithLifecycle()

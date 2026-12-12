@@ -1,0 +1,77 @@
+package io.github.krunalsanghavi.myvan.core.obd
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * The adapter as the Garage page sees it (section 5): the web app's own driver talks to this instead of
+ * Bluetooth. Setup commands are answered here from the link's state, so the page can never reset or
+ * reconfigure the adapter under the logger. Everything else must pass [SafeCommand]'s allowlist (anything
+ * else gets the adapter's own "?" for an unknown command) and goes out under one diagnostic lease, taken
+ * on the first request and only while [parked]. While the van moves, the lease is let go and nothing is sent.
+ * When the lease ends, the link puts the adapter back as the logger set it up.
+ */
+class GarageAdapter(private val link: AdapterLink, private val info: VanInfo, private val parked: () -> Boolean) {
+    private val lock = Mutex()
+    private var lease: AdapterLink.Lease? = null
+
+    /** Counts requests refused by the allowlist (shown in tests and logs). */
+    var blocked = 0
+        private set
+
+    private val restore: List<SafeCommand> = buildList {
+        add(SafeCommand.at(SafeCommand.At.RECEIVE_ADDRESS_RESET))
+        add(SafeCommand.at(SafeCommand.At.TIMEOUT_200MS))
+        add(SafeCommand.at(SafeCommand.At.HEADERS_OFF))
+        info.protocolNumber.toIntOrNull(16)?.let { n ->
+            add(SafeCommand.protocol(n))
+            when (n) {
+                6, 8 -> add(SafeCommand.header("7DF"))
+                7, 9 -> add(SafeCommand.header("18DB33F1"))
+            }
+        }
+    }
+
+    /** One command line from the page; returns the adapter's reply without the prompt. */
+    suspend fun send(line: String): String = lock.withLock {
+        val cmd = line.trim().uppercase().replace(" ", "")
+        answer(cmd)?.let { return@withLock it }
+        if (!parked()) {
+            release()
+            return@withLock "NO DATA"
+        }
+        val safe = SafeCommand.parse(cmd) ?: run { blocked++; return@withLock "?" }
+        val timeout = if (cmd in SLOW || cmd.startsWith("09") || cmd.startsWith("19")) 6_000L else 3_000L
+        repeat(2) {
+            val l = lease ?: link.lease(ttlMs = 60_000, restore = restore).also { lease = it }
+            try {
+                return@withLock l.send(safe, timeout)
+            } catch (e: LeaseExpired) {
+                lease = null
+            } catch (e: ElmTimeout) {
+                return@withLock "NO DATA"
+            } catch (e: BusFault) {
+                return@withLock "CAN ERROR"
+            }
+        }
+        "NO DATA"
+    }
+
+    /** Ends the lease (the page closed, or the van started moving). Polling resumes. */
+    fun release() {
+        lease?.release()
+        lease = null
+    }
+
+    /** Setup the logger has already done, answered without touching the adapter. */
+    private fun answer(cmd: String): String? = when (cmd) {
+        "ATZ", "ATI" -> info.elmVersion
+        "ATE0", "ATL0", "ATS0", "ATH0", "ATAT1", "ATSP0", "ATLP" -> "OK"
+        "ATDPN" -> "A" + info.protocolNumber
+        else -> null
+    }
+
+    private companion object {
+        val SLOW = setOf("03", "07")
+    }
+}

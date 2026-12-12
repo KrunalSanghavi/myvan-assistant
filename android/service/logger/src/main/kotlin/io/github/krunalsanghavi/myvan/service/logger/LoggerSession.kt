@@ -54,6 +54,8 @@ class LoggerSession(
     private val checkpoints: CheckpointStore,
     private val clock: () -> Long,
     private val persist: Boolean = true,
+    /** Lets the Garage page reach the adapter through this session (off in tests). */
+    private val garage: Boolean = false,
     private val fuelPricePerL: () -> Double? = { null },
     private val retryDelaysMs: List<Long> = listOf(1_000, 2_000, 5_000, 10_000),
     private val lostLimitMs: Long = 300_000,
@@ -141,6 +143,7 @@ class LoggerSession(
         val link = AdapterLink(transport, this)
         try {
             val info = link.connectVan(resetPauseMs)
+            if (garage) GarageBridge.attach(link, info)
             reachedVan = true
             everReachedVan = true
             var lastCp = clock()
@@ -176,6 +179,7 @@ class LoggerSession(
             null   // the van didn't answer (ignition off) or the link failed: try again
         } finally {
             withContext(NonCancellable) {
+                if (garage) GarageBridge.detach()
                 link.close()
                 runCatching { transport.close() }
             }

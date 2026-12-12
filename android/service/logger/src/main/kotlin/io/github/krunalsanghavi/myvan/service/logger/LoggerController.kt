@@ -106,6 +106,7 @@ object LoggerController : VanSession {
             resetPauseMs = if (demo) 50 else 400,
             autoStarted = auto,
             sleepAdapter = { !demo && deps.config.value.sleepAdapter },
+            garage = true,
         )
         val mirror = launch { session.state.collect { if (it.status !is SessionStatus.Idle) _state.value = it } }
         var reason = EndReason.STOPPED

@@ -17,6 +17,7 @@ import io.github.krunalsanghavi.myvan.service.logger.LoggerDeps
 import io.github.krunalsanghavi.myvan.core.bluetooth.AdapterPairing
 import io.github.krunalsanghavi.myvan.core.domain.DeviceConfig
 import io.github.krunalsanghavi.myvan.service.logger.ChargingJob
+import io.github.krunalsanghavi.myvan.core.sync.GarageData
 import io.github.krunalsanghavi.myvan.core.sync.SyncController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,7 @@ class AppGraph(private val context: Context) : LoggerDeps {
     override val drives: DriveRepository by lazy { RoomDriveRepository(db, onAdded = SyncController::soon) }
     override val checkpoints: CheckpointStore by lazy { RoomCheckpointStore(db) }
     val settings by lazy { DeviceSettings(context) }
+    val garageData by lazy { GarageData(db) }
     override val config: StateFlow<DeviceConfig> get() = settings.config
 
     override suspend fun connect(scope: CoroutineScope, attempt: Int, demo: Boolean): ByteTransport {
