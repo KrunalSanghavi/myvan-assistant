@@ -17,13 +17,15 @@ import io.github.krunalsanghavi.myvan.service.logger.LoggerDeps
 import io.github.krunalsanghavi.myvan.core.bluetooth.AdapterPairing
 import io.github.krunalsanghavi.myvan.core.domain.DeviceConfig
 import io.github.krunalsanghavi.myvan.service.logger.ChargingJob
+import io.github.krunalsanghavi.myvan.core.sync.SyncController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 
 /** Wires the app together by hand: a handful of singletons don't need a DI framework yet. */
 class AppGraph(private val context: Context) : LoggerDeps {
-    private val db by lazy { MyVanDatabase.open(context) }
-    override val drives: DriveRepository by lazy { RoomDriveRepository(db) }
+    val db by lazy { MyVanDatabase.open(context) }
+    // Each saved drive syncs shortly after, once there is a network (section 4).
+    override val drives: DriveRepository by lazy { RoomDriveRepository(db, onAdded = SyncController::soon) }
     override val checkpoints: CheckpointStore by lazy { RoomCheckpointStore(db) }
     val settings by lazy { DeviceSettings(context) }
     override val config: StateFlow<DeviceConfig> get() = settings.config
@@ -51,6 +53,7 @@ class MyVanApp : Application() {
         super.onCreate()
         graph = AppGraph(this)
         LoggerController.init(this, graph)
+        SyncController.init(this, graph.db, packageManager.getPackageInfo(packageName, 0).versionName ?: "android")
         graph.applyTriggers()
     }
 }

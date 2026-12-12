@@ -23,7 +23,21 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import android.text.format.DateUtils
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import io.github.krunalsanghavi.myvan.core.domain.CloudSync
 import io.github.krunalsanghavi.myvan.core.domain.DeviceConfig
+import io.github.krunalsanghavi.myvan.core.domain.SyncState
 import io.github.krunalsanghavi.myvan.core.domain.DeviceConfigStore
 import kotlinx.coroutines.flow.StateFlow
 
@@ -39,10 +53,12 @@ class SettingsActions(
     val setStartOnCharge: (Boolean) -> Unit,
     val setSleepAdapter: (Boolean) -> Unit,
     val openBatterySettings: () -> Unit,
+    val signIn: () -> Unit,
+    val sync: CloudSync,
 )
 
 @Composable
-fun SettingsScreen(c: DeviceConfig, actions: SettingsActions, modifier: Modifier = Modifier) {
+fun SettingsScreen(c: DeviceConfig, sync: SyncState, actions: SettingsActions, modifier: Modifier = Modifier) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -82,12 +98,80 @@ fun SettingsScreen(c: DeviceConfig, actions: SettingsActions, modifier: Modifier
         )
 
         HorizontalDivider()
+        SyncSection(sync, actions)
+
+        HorizontalDivider()
         Section("Battery")
         Text(
             "Some phones close apps in the background. If drives stop partway, set MyVan's battery use to Unrestricted.",
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedButton(onClick = actions.openBatterySettings, modifier = Modifier.heightIn(min = 48.dp)) { Text("Open MyVan's battery settings") }
+    }
+}
+
+@Composable
+private fun SyncSection(s: SyncState, actions: SettingsActions) {
+    Section("Cloud sync")
+    Text(
+        "Keeps drives and service records the same on this phone and the MyVan web app, through a hidden folder in your own Google Drive. Only MyVan can see it. Nothing is sent until you sign in.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    if (s.account == null) {
+        Button(onClick = actions.signIn, enabled = !s.busy, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(if (s.busy) "Waiting for Google…" else "Sign in with Google")
+        }
+    } else {
+        Text("Signed in as ${s.account}", style = MaterialTheme.typography.bodyLarge)
+        Text(
+            s.lastSync?.let { "Last synced " + DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) } ?: "Not synced yet",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text("Syncs by itself after each drive and every 15 minutes when online, even while recording.", style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = actions.sync::syncNow, enabled = !s.busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (s.busy) "Syncing…" else "Sync now") }
+            OutlinedButton(onClick = actions.sync::signOut, enabled = !s.busy, modifier = Modifier.heightIn(min = 48.dp)) { Text("Sign out") }
+        }
+    }
+    s.message?.let {
+        Text(
+            it, style = MaterialTheme.typography.bodyMedium,
+            color = if (s.warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+    if (s.canReplace) {
+        var sure by remember { mutableStateOf(false) }
+        OutlinedButton(onClick = { if (sure) actions.sync.replaceCloudCopy() else sure = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(if (sure) "Tap again to replace it" else "Replace the Google Drive copy with this phone's data")
+        }
+    }
+    if (s.account != null) Passphrase(s, actions.sync)
+}
+
+@Composable
+private fun Passphrase(s: SyncState, sync: CloudSync) {
+    var text by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    Text("Passphrase (optional)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+    Text(
+        "With a passphrase, your data is scrambled on this phone before it goes to Google. Use the same passphrase as on your other devices. If you forget it, the Google Drive copy can't be read, but the data on your devices is safe.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    OutlinedTextField(
+        value = text, onValueChange = { text = it; err = null }, singleLine = true,
+        label = { Text(if (s.hasPassphrase) "Passphrase is set" else "Choose a passphrase") },
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        isError = err != null, supportingText = err?.let { e -> { Text(e) } },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(
+            onClick = { if (text.length < 6) err = "Use a passphrase of at least 6 characters." else { sync.setPassphrase(text); text = "" } },
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) { Text("Save passphrase") }
+        if (s.hasPassphrase) OutlinedButton(onClick = { sync.setPassphrase(null) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove") }
     }
 }
 
