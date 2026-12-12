@@ -114,6 +114,6 @@ class GarageAdapter(
     }
 
     private companion object {
-        val SLOW = setOf("03", "07")
+        val SLOW = setOf("03", "07", "0A")
     }
 }
