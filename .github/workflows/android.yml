@@ -101,14 +101,13 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           mv apk/app-debug.apk apk/myvan-test.apk
-          notes="Test build of the Android app (#85), from commit ${SHA:0:7}. Not a release.
+          built=$(date -u '+%Y-%m-%d %H:%M UTC')
+          notes="Test build of the Android app (#85), built $built from commit ${SHA:0:7}. Not a release.
           To install: on your phone, tap myvan-test.apk below, then Install. Test builds are signed with one fixed key, so each installs over the last. (Builds before 2026-12-12 used a different key: uninstall one of those once first.)"
-          if gh release view android-test >/dev/null 2>&1; then
-            gh release edit android-test --notes "$notes" --prerelease
-          else
-            gh release create android-test --prerelease --target "$SHA" --title "Android test build" --notes "$notes"
-          fi
-          gh release upload android-test apk/myvan-test.apk --clobber
+          # Recreated each time, so the page shows this build's date and the tag points at this commit.
+          # The download link (releases/download/android-test/myvan-test.apk) stays the same.
+          gh release delete android-test --cleanup-tag --yes >/dev/null 2>&1 || true
+          gh release create android-test --prerelease --target "$SHA" --title "Android test build" --notes "$notes" apk/myvan-test.apk
   gate:
     name: Android build
     needs: [changes, build]
