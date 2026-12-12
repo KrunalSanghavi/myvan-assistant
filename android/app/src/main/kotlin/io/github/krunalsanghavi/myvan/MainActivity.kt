@@ -50,7 +50,15 @@ import io.github.krunalsanghavi.myvan.feature.home.HomeViewModel
 import io.github.krunalsanghavi.myvan.feature.settings.SettingsActions
 import io.github.krunalsanghavi.myvan.feature.settings.SettingsScreen
 import io.github.krunalsanghavi.myvan.feature.settings.SettingsViewModel
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import io.github.krunalsanghavi.myvan.core.domain.MotionGate
+import io.github.krunalsanghavi.myvan.core.domain.SessionStatus
 import io.github.krunalsanghavi.myvan.core.sync.SyncController
+import io.github.krunalsanghavi.myvan.feature.home.DriveScreen
+import io.github.krunalsanghavi.myvan.service.logger.AlertVoice
+import kotlinx.coroutines.delay
 import io.github.krunalsanghavi.myvan.service.logger.LoggerController
 import kotlinx.coroutines.flow.map
 
@@ -115,12 +123,29 @@ class MainActivity : ComponentActivity() {
             openBatterySettings = {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             },
+            setSpeak = { m -> graph.settings.update { it.copy(speak = m) } },
+            testVoice = {
+                voice?.shutdown()
+                voice = AlertVoice.test(this)
+            },
             signIn = { SyncController.signIn { googleSignIn.launch(IntentSenderRequest.Builder(it).build()) } },
             sync = SyncController,
         )
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 var tab by rememberSaveable { mutableIntStateOf(0) }
+                // While the van moves, the Drive screen is the only screen (section 5).
+                val session by LoggerController.state.collectAsStateWithLifecycle()
+                val gate = remember { MotionGate() }
+                // A clock that ticks every 2 s, so the 10-second red-light hold ends even when no reading arrives.
+                var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(Unit) { while (true) { delay(2_000); clock = System.currentTimeMillis() } }
+                val now = maxOf(clock, System.currentTimeMillis())
+                val moving = session.status !is SessionStatus.Idle && gate.update(session.values["speed"], now)
+                if (moving) {
+                    Scaffold { pad -> DriveScreen(session, Modifier.padding(pad)) }
+                    return@MaterialTheme
+                }
                 Scaffold(
                     bottomBar = {
                         NavigationBar {
@@ -174,6 +199,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private var voice: AlertVoice? = null
+
+    override fun onDestroy() {
+        voice?.shutdown()
+        super.onDestroy()
     }
 
     override fun onStart() {

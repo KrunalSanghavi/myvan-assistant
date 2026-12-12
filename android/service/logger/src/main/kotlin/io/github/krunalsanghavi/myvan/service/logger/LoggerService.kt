@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import io.github.krunalsanghavi.myvan.core.domain.Format
 import io.github.krunalsanghavi.myvan.core.domain.SessionState
+import io.github.krunalsanghavi.myvan.core.domain.SpokenAlerts
 import io.github.krunalsanghavi.myvan.core.domain.SessionStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,12 +64,19 @@ class LoggerService : Service() {
                         delay(15_000)
                     }
                 }
-                val stateWatcher = launch { LoggerController.state.collect { show(it) } }
+                val alerts = AlertOutput(this@LoggerService)
+                val stateWatcher = launch {
+                    LoggerController.state.collect {
+                        show(it)
+                        alerts.update(it.alerts, SpokenAlerts.Mode.of(LoggerController.config?.speak), System.currentTimeMillis())
+                    }
+                }
                 try {
                     LoggerController.run(demo = false, auto = intent?.getBooleanExtra(EXTRA_AUTO, false) == true)
                 } finally {
                     watcher.cancel()
                     stateWatcher.cancel()
+                    alerts.close()
                     releaseWake()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()

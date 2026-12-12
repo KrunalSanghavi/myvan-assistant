@@ -164,6 +164,7 @@ Seventeen modules is a lot for one owner. They are created only when their miles
 - While moving, the only screen is Drive: at most four numbers, one status line, one alert banner. No scrolling, lists, text entry or animation.
 - Home, Drives, Garage and Settings show "Available when parked" while moving.
 - Alerts are spoken (Android `TextToSpeech` with audio focus ducking) and posted as notifications that need no response. The existing limits are kept: 5-minute cooldown, critical alerts repeat every 2 minutes.
+- **As built (PR 5a):** `Rules` in `:core:domain` is the port of `evalRules`, with golden fixtures (`rules.json`) for every rule, its words, its rounding and its spoken form. The logger evaluates the rules on each reading (fuel smoothed over the last 15 readings, as in the web app). The service says them per the owner's setting (off by default, like the web app; Settings has Off, Critical only, All and a voice test) and posts each as a notification that clears itself when the alert does. The Drive screen appears above 5 km/h and leaves after 10 seconds stopped, so a red light doesn't flip it. The Garage (WebView and bridge) is PR 5b.
 - There is no Android Auto app: Auto has no category for an OBD dashboard. The phone UI follows its principles instead.
 
 **Vehicle safety**

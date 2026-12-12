@@ -1,5 +1,5 @@
 // Golden fixtures for the Android app (#85). Loads index.html in a browser, runs the real JS
-// (PARAMS decoders, parseMsgs, FIND_SAFE, demo.emulate, trackDrive/endDrive, mergeSync/sealSync) and writes what it produced as JSON.
+// (PARAMS decoders, parseMsgs, FIND_SAFE, demo.emulate, trackDrive/endDrive, mergeSync/sealSync, evalRules) and writes what it produced as JSON.
 // The Kotlin tests check that their ports give the same answers. Run `npm run fixtures` after
 // changing PARAMS, parseMsgs, FIND_SAFE, the demo van, drive recording or sync; CI fails if the files are stale.
 // Math.random and performance.now are replaced by a seeded generator and a fake clock, so the
@@ -139,9 +139,43 @@ const out = await page.evaluate(async () => {
     { pass: "correct horse battery", text: fixHead(await sealSync(body, "correct horse battery")), body },
   ];
   crypto.getRandomValues = realRandom;
+  // 7. Alert rules: evalRules on hand-made readings (metric, as the app stores them), shown in US units.
+  // Fuel is already the smoothed value; fuelSamples is how many readings went into it.
+  const ruleCases = [
+    { name: "all normal, warm idle", V: { rpm: 700, speed: 0, tps: 12, ect: 90, maf: 3.8, batt: 14.1, ltft1: 2.3, ltft2: -1.6, stft1: 0.8, stft2: -2.3, fuel: 60 }, fuelSamples: 15 },
+    { name: "overheating", V: { rpm: 2100, speed: 88, ect: 117, batt: 14.0 }, fuelSamples: 0 },
+    { name: "running hot", V: { rpm: 2100, speed: 88, ect: 111.4, batt: 14.0 }, fuelSamples: 0 },
+    { name: "sensor open circuits", V: { rpm: 800, ect: -40, iat: -40, batt: 14 }, fuelSamples: 0 },
+    { name: "thermostat stuck open", V: { rpm: 1800, speed: 60, ect: 65, runtime: 1260, batt: 14.2 }, fuelSamples: 0 },
+    { name: "lean and rich banks", V: { rpm: 2000, speed: 70, ect: 92, ltft1: 12.5, ltft2: -21.09375, stft1: 21.875, stft2: -20.3125, batt: 14.1 }, fuelSamples: 0 },
+    { name: "idle and airflow out of range", V: { rpm: 1000, speed: 0, tps: 10, ect: 88, maf: 7.6, batt: 14 }, fuelSamples: 0 },
+    { name: "low idle, low airflow", V: { rpm: 520, speed: 0, ect: 95, maf: 1.75, batt: 14 }, fuelSamples: 0 },
+    { name: "charging low", V: { rpm: 750, ect: 90, batt: 11.85 }, fuelSamples: 0 },
+    { name: "charging low side and high", V: { rpm: 750, ect: 90, batt: 12.25 }, fuelSamples: 0 },
+    { name: "overcharging", V: { rpm: 2500, speed: 50, ect: 90, batt: 15.35 }, fuelSamples: 0 },
+    { name: "charging high", V: { rpm: 2500, speed: 50, ect: 90, ecuv: 14.95 }, fuelSamples: 0 },
+    { name: "engine off, battery very low", V: { rpm: 0, batt: 11.65 }, fuelSamples: 0 },
+    { name: "engine off, battery low", V: { rpm: 0, batt: 12.05 }, fuelSamples: 0 },
+    { name: "hot catalysts and oil", V: { rpm: 3000, speed: 100, ect: 95, cat1: 1004.5, cat2: 960, oil: 131, batt: 14 }, fuelSamples: 0 },
+    { name: "fuel low, enough samples", V: { rpm: 1500, speed: 40, ect: 90, fuel: 8.2352941, batt: 14 }, fuelSamples: 5 },
+    { name: "fuel low, too few samples", V: { rpm: 1500, speed: 40, ect: 90, fuel: 8.2352941, batt: 14 }, fuelSamples: 4 },
+  ];
+  const realUnits = units;
+  units = "us";
+  const rules = ruleCases.map(c => {
+    for (const k of Object.keys(V)) delete V[k];
+    Object.assign(V, c.V);
+    fuelRaw.length = 0; for (let i = 0; i < c.fuelSamples; i++) fuelRaw.push(c.V.fuel ?? 0);
+    const out = evalRules().map(({ id, level, title, detail, guide, keys }) => ({ id, level, title, detail, guide, keys }));
+    return { ...c, alerts: out, speech: out.map(alertSpeech) };
+  });
+  units = realUnits;
+  for (const k of Object.keys(V)) delete V[k];
+  fuelRaw.length = 0;
+
   const sync = { syncable: syncable.toString().match(/\/(\^.*\$)\//)[1], merges, sealed, format: SYNC_FORMAT };
 
-  return { pids, transcripts, findSafe, drives: drivesOut, sync, demoVan: { source: "index.html demo.emulate(), seeded", periodSec: 70, init, series } };
+  return { pids, transcripts, findSafe, drives: drivesOut, sync, rules, demoVan: { source: "index.html demo.emulate(), seeded", periodSec: 70, init, series } };
 });
 await browser.close();
 
@@ -155,4 +189,5 @@ write(resolve(OBD, "find_safe.json"), out.findSafe);
 write(DEMO, out.demoVan);
 write(resolve(DRIVES, "drives.json"), out.drives);
 write(resolve(SYNC, "sync.json"), out.sync);
+write(resolve(DRIVES, "rules.json"), out.rules);
 console.log(`✓ fixtures: ${out.pids.length} PID decoders, ${out.transcripts.length} transcripts, ${out.findSafe.accept.length} + ${out.findSafe.reject.length} finder examples, ${out.drives.length} drives, demo van with ${Object.keys(out.demoVan.series).length} series`);

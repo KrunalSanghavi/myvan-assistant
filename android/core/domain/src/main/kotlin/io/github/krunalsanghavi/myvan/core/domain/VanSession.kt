@@ -19,6 +19,8 @@ data class SessionState(
     /** Latest metric values by key (`speed`, `rpm`, `ect`, `batt`, …). */
     val values: Map<String, Double> = emptyMap(),
     val demo: Boolean = false,
+    /** Alerts from the latest readings (`Rules`), worst first as the web app lists them. */
+    val alerts: List<Alert> = emptyList(),
 )
 
 /** The van as the screens see it (section A): features never touch the adapter themselves. */
