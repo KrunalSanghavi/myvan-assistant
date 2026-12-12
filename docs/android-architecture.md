@@ -226,6 +226,14 @@ Bottom bar: Home, Drives, Garage, Settings.
 
 Accessibility: TalkBack labels, text scaling to 200%, status never by colour alone, targets at least 48 dp (76 dp on Drive), contrast at least 4.5:1. Compose UI tests run with accessibility checks on.
 
+### Hands-free assistant (after PR 6, owner's request 2026-12-12)
+
+- **What:** say its name ("Leo" by default; the owner can rename it and add up to 8 other names for the family), then a question: coolant, battery, speed, engine speed, fuel, warnings, drive time. Answers come from the live readings with the phone's voice. "Stop" or "never mind" hushes it. Anything else gets a short "ask me about…" reply; deeper questions stay with Ask in the Garage.
+- **Why not "Hey Google":** the always-on "Hey Google" hotword runs on a low-power chip reserved for the phone's default assistant. Other apps can't add their own wake word to it. Google shut down "Hey Google, talk to <app>" (Conversational Actions) in 2023, and as of December 2026 we found no general way for Gemini, which replaced Google Assistant on phones in 2026, to hand a spoken question to another app. "Hey Google, open MyVan" still works.
+- **How:** `Assistant` (`:core:domain`, pure Kotlin, tested) finds a name at the start of a stretch of speech or after "hey/OK/hi", and turns the question into an answer. `Leo` and `LeoEar` (`:service:logger`) run Vosk, an offline Apache-2.0 speech recognizer, with its small English model (about 41 MB). CI downloads the model and checks its SHA-256; it isn't committed. A name in the middle of a sentence is ignored, and what it hears while it speaks is dropped.
+- **When:** only while the logger service runs and the owner has it on. The service then has the `microphone` type as well as `connectedDevice`. Android lets a service start the microphone only while the app is on screen. When a drive starts by itself, the notification offers "Wake Leo", which opens the app; the app sends `ACTION_LEO` from `onStart`. On Android 13 the microphone may stay silent instead of failing, so opening the app is the fix there too.
+- **Permissions:** `RECORD_AUDIO` (asked for when the owner turns it on or taps Try it) and `FOREGROUND_SERVICE_MICROPHONE`.
+
 ## 6. Delivery
 
 - **Layout:** `android/` in this repo. Gradle copies the root `index.html` and fonts into the APK assets, so there is one source.

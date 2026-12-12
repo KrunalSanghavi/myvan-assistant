@@ -14,3 +14,5 @@ local.properties
 *.aab
 .idea/
 *.iml
+# The assistant's speech model: CI downloads it (checked against its SHA-256) at build time.
+android/app/src/main/assets/model-en-us/

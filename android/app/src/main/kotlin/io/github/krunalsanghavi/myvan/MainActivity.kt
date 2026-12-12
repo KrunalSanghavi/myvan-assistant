@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -61,6 +63,9 @@ import io.github.krunalsanghavi.myvan.feature.home.DriveScreen
 import io.github.krunalsanghavi.myvan.service.logger.AlertVoice
 import kotlinx.coroutines.delay
 import io.github.krunalsanghavi.myvan.service.logger.LoggerController
+import io.github.krunalsanghavi.myvan.service.logger.LoggerService
+import io.github.krunalsanghavi.myvan.service.logger.LeoEar
+import io.github.krunalsanghavi.myvan.core.domain.Assistant
 import kotlinx.coroutines.flow.map
 
 class MainActivity : ComponentActivity() {
@@ -73,6 +78,53 @@ class MainActivity : ComponentActivity() {
     private val googleSignIn = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { SyncController.finishSignIn(it.data) }
 
     private var afterPermissions: () -> Unit = {}
+    private var afterMic: () -> Unit = {}
+
+    // The hands-free assistant's microphone, asked for only when the owner turns it on or tries it.
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) afterMic() else Toast.makeText(this, "The assistant needs the microphone to hear its name.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun withMic(then: () -> Unit) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) then()
+        else { afterMic = then; micPermission.launch(Manifest.permission.RECORD_AUDIO) }
+    }
+
+    private var assistantTest by mutableStateOf<String?>(null)
+    private var testEar: LeoEar? = null
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** Settings' "Try it": listens for 10 seconds and says what it heard and whether that wakes the assistant. */
+    private fun tryAssistant() = withMic {
+        val c = graph.settings.config.value
+        testEar?.stop()
+        handler.removeCallbacksAndMessages(null)
+        assistantTest = "Listening… say \"Hey ${c.assistantName}\" and a question."
+        val ear = LeoEar(this, onHeard = { text ->
+            val cfg = graph.settings.config.value
+            val w = Assistant.wake(text, Assistant.names(cfg.assistantName, cfg.assistantAliases))
+            assistantTest = if (w != null) {
+                val r = Assistant.answer(w.question, LoggerController.state.value, System.currentTimeMillis(), cfg.assistantName)
+                "Heard \"$text\". That wakes it." + if (r is Assistant.Reply.Say) " It would say: \"${r.text}\"" else ""
+            } else {
+                "Heard \"$text\". That isn't one of its names at the start. Try again, or add the word it heard as another name."
+            }
+        }, onProblem = { assistantTest = it })
+        testEar = ear
+        ear.start()
+        handler.postDelayed({
+            ear.stop(); testEar = null
+            if (assistantTest?.startsWith("Listening") == true) assistantTest = "Didn't hear anything. Check that nothing else is using the microphone, then try again."
+        }, 10_000)
+    }
+
+    /** With a drive running, tells the logger the app is on screen, so the assistant's microphone can start. */
+    private fun wakeLeo() {
+        val c = graph.settings.config.value
+        if (!c.assistant || LoggerController.state.value.status is SessionStatus.Idle) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        runCatching { startService(Intent(this, LoggerService::class.java).setAction(LoggerService.ACTION_LEO)) }
+    }
 
     // Nearby devices (to reach the adapter) and notifications (to show that recording is on).
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
@@ -126,6 +178,12 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             },
             setSpeak = { m -> graph.settings.update { it.copy(speak = m) } },
+            setAssistant = { on ->
+                if (on) withMic { graph.settings.update { it.copy(assistant = true) }; wakeLeo() }
+                else graph.settings.update { it.copy(assistant = false) }
+            },
+            setAssistantNames = { name, aliases -> graph.settings.update { it.copy(assistantName = name, assistantAliases = aliases) } },
+            tryAssistant = ::tryAssistant,
             testVoice = {
                 voice?.shutdown()
                 voice = AlertVoice.test(this)
@@ -176,7 +234,7 @@ class MainActivity : ComponentActivity() {
                             val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(g.settings) } })
                             val config by vm.config.collectAsStateWithLifecycle()
                             val sync by SyncController.state.collectAsStateWithLifecycle()
-                            SettingsScreen(config, sync, settings, Modifier.padding(pad), version = appVersion)
+                            SettingsScreen(config, sync, settings, Modifier.padding(pad), version = appVersion, assistantTest = assistantTest)
                         }
                     }
                 }
@@ -209,12 +267,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         voice?.shutdown()
+        testEar?.stop()
+        handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
     override fun onStart() {
         super.onStart()
         SyncController.soon()   // like the web app: sync when the app is opened
+        wakeLeo()
     }
 }
 

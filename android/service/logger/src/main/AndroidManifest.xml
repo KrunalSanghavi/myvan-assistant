@@ -8,12 +8,16 @@
     <!-- PR 3 (section 3): start by itself. These only work for an app with a companion association (the adapter). -->
     <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
+    <!-- Hands-free assistant (owner's request, 2026-12-12): the microphone, only during a drive and only when turned on.
+         Speech is turned into words on the phone (Vosk); no audio or text leaves it. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <application>
         <service
             android:name=".LoggerService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice|microphone" />
 
         <service
             android:name=".AdapterPresenceService"

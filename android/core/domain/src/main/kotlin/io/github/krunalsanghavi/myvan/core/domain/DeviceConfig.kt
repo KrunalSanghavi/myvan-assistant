@@ -21,6 +21,11 @@ data class DeviceConfig(
     val sleepAdapter: Boolean = false,
     /** Spoken alerts: "off", "critical" or "all" (off by default, as in the web app). */
     val speak: String = "off",
+    /** The hands-free assistant: listens for its name while a drive is being recorded. Off until the owner turns it on. */
+    val assistant: Boolean = false,
+    /** What it answers to ("Leo"), plus other names the family may use. */
+    val assistantName: String = Assistant.DEFAULT_NAME,
+    val assistantAliases: List<String> = emptyList(),
 )
 
 interface DeviceConfigStore {

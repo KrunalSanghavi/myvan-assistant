@@ -15,7 +15,7 @@ Installable web app (PWA) that monitors a 2018 Honda Odyssey Elite over OBD-II t
 - **Allowlist:** only `:core:obd` produces bytes for the adapter, and only as a `SafeCommand`: OBD modes 01, 02, 03, 06, 07, 09, 0A (permanent codes, read-only, approved by the owner 2026-12-12), the fixed AT list, and `FIND_SAFE`. Mode 04, 10, 11, 14, 27, 2E, 31, `ATPP` and `ATMA` can never be added without asking the owner.
 - **Fixtures:** after changing `PARAMS`, `parseMsgs`, `FIND_SAFE` or `demo.emulate()`, run `npm run fixtures` and commit the JSON. CI fails if it is stale. Kotlin ports must still match the JS.
 - **Modules:** `:core:model` and `:core:obd` are pure Kotlin/JVM. Only `:app` and `:core:testing` (later `:core:bluetooth` and `:service:logger`) may depend on `:core:obd`; features never do. Root `build.gradle.kts` enforces this. Add modules only when their PR arrives.
-- No permissions, network calls or analytics beyond what the doc lists for each PR.
+- No permissions, network calls or analytics beyond what the doc lists for each PR. The hands-free assistant (owner's request 2026-12-12) adds the microphone: only while a drive is recorded, only when turned on, offline speech-to-text (Vosk) with no audio or text leaving the phone. Its model is downloaded by CI with a pinned SHA-256, not committed.
 
 ## Conventions
 - Keep everything in `index.html`. Match the existing terse style: `$()` selector, `esc()` for every interpolated string in HTML, template-literal rendering, `store.get/set` (prefixes keys with `odx:`) wrapped in try/catch.

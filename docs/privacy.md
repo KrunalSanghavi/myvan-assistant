@@ -24,11 +24,13 @@ This page covers the web app (the installable page) and the Android app for the 
 
 ## The Android app
 
-- **Permissions:** Nearby devices (to reach the adapter), notifications (to show that recording is on, and alerts), and internet (only for the rows above). It doesn't ask for location, contacts, the microphone, or the camera.
+- **Permissions:** Nearby devices (to reach the adapter), notifications (to show that recording is on, and alerts), and internet (only for the rows above). The microphone only if you turn on the hands-free assistant. It doesn't ask for location, contacts or the camera.
 - **Starting by itself:** only if you turn it on, and only when your paired adapter, the van's Bluetooth or the charger says the van is on.
 - **Sign-in:** handled by Google Play services. The app stores no Google password or token.
 - **Your sync passphrase** is encrypted with a key kept in the phone's secure hardware (Android Keystore).
 - **Spoken alerts** use the phone's own voice and need no internet.
+- **The hands-free assistant** ("Leo" unless you rename it) is off until you turn it on. Then it listens only while a drive is being recorded, and the notification says so. Speech is turned into words on the phone itself, by an offline speech model built into the app. No audio or words are saved or sent anywhere. It ignores everything that doesn't start with one of its names.
+- **The Garage's mic button** opens the phone's own speech-to-text window (on most phones, Google's). Your voice goes to that service only while the window is listening, as in the web app.
 - **The Garage tab** is the same web app, built into the Android app. It talks to the adapter only through the app, and only with the read-only commands the app allows.
 
 ## The adapter

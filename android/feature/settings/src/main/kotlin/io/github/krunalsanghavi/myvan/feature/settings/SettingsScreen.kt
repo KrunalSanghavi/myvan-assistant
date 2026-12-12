@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import io.github.krunalsanghavi.myvan.core.domain.Assistant
 import io.github.krunalsanghavi.myvan.core.domain.CloudSync
 import io.github.krunalsanghavi.myvan.core.domain.DeviceConfig
 import io.github.krunalsanghavi.myvan.core.domain.SyncState
@@ -58,12 +59,16 @@ class SettingsActions(
     val openBatterySettings: () -> Unit,
     val setSpeak: (String) -> Unit,
     val testVoice: () -> Unit,
+    /** Hands-free assistant: on or off (asks for the microphone first), its names, and a short listening test. */
+    val setAssistant: (Boolean) -> Unit = {},
+    val setAssistantNames: (name: String, aliases: List<String>) -> Unit = { _, _ -> },
+    val tryAssistant: () -> Unit = {},
     val signIn: () -> Unit,
     val sync: CloudSync,
 )
 
 @Composable
-fun SettingsScreen(c: DeviceConfig, sync: SyncState, actions: SettingsActions, modifier: Modifier = Modifier, version: String = "") {
+fun SettingsScreen(c: DeviceConfig, sync: SyncState, actions: SettingsActions, modifier: Modifier = Modifier, version: String = "", assistantTest: String? = null) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -120,6 +125,9 @@ fun SettingsScreen(c: DeviceConfig, sync: SyncState, actions: SettingsActions, m
             }
         }
         OutlinedButton(onClick = actions.testVoice, modifier = Modifier.heightIn(min = 48.dp)) { Text("Test the voice") }
+
+        HorizontalDivider()
+        AssistantSection(c, actions, assistantTest)
 
         HorizontalDivider()
         SyncSection(sync, actions)
@@ -200,6 +208,39 @@ private fun Passphrase(s: SyncState, sync: CloudSync) {
         ) { Text("Save passphrase") }
         if (s.hasPassphrase) OutlinedButton(onClick = { sync.setPassphrase(null) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove") }
     }
+}
+
+@Composable
+private fun AssistantSection(c: DeviceConfig, actions: SettingsActions, test: String?) {
+    Section("Hands-free assistant")
+    Text(
+        "Talk to MyVan while you drive. Say \"Hey ${c.assistantName}, how's the battery?\" or \"${c.assistantName}, any warnings?\" " +
+            "It listens only while a drive is being recorded. Your voice is turned into words on this phone; nothing is sent anywhere.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Toggle("Listen for its name while driving", "Uses the microphone during drives only.", c.assistant, enabled = true, onChange = actions.setAssistant)
+    var name by remember(c.assistantName) { mutableStateOf(c.assistantName) }
+    var aliases by remember(c.assistantAliases) { mutableStateOf(c.assistantAliases.joinToString(", ")) }
+    val parsed = Assistant.parseAliases(aliases)
+    val changed = name.trim() != c.assistantName || parsed != c.assistantAliases
+    OutlinedTextField(
+        value = name, onValueChange = { name = it.take(30) }, singleLine = true, label = { Text("Its name") },
+        isError = name.isBlank(), supportingText = { Text(if (name.isBlank()) "Give it a name." else "One or two everyday words work best.") },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = aliases, onValueChange = { aliases = it.take(200) }, label = { Text("Other names (optional)") },
+        supportingText = { Text("Names the family may use, separated by commas. Up to 8.") },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(
+            onClick = { actions.setAssistantNames(name.trim(), parsed) }, enabled = changed && name.isNotBlank(),
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) { Text("Save names") }
+        OutlinedButton(onClick = actions.tryAssistant, modifier = Modifier.heightIn(min = 48.dp)) { Text("Try it") }
+    }
+    if (test != null) Text(test, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 @Composable

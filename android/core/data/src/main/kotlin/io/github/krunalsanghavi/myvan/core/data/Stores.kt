@@ -2,6 +2,7 @@ package io.github.krunalsanghavi.myvan.core.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.krunalsanghavi.myvan.core.domain.Assistant
 import io.github.krunalsanghavi.myvan.core.domain.BtDevice
 import io.github.krunalsanghavi.myvan.core.domain.DeviceConfig
 import io.github.krunalsanghavi.myvan.core.domain.DeviceConfigStore
@@ -71,6 +72,9 @@ class DeviceSettings(context: Context) : DeviceConfigStore {
             putBoolean("startOnCharge", c.startOnCharge)
             putBoolean("sleepAdapter", c.sleepAdapter)
             putString("speak", c.speak)
+            putBoolean("assistant", c.assistant)
+            putString("assistantName", c.assistantName)
+            putString("assistantAliases", c.assistantAliases.joinToString("\n"))
         }.apply()
         _config.value = c
     }
@@ -90,5 +94,8 @@ class DeviceSettings(context: Context) : DeviceConfigStore {
         startOnCharge = prefs.getBoolean("startOnCharge", false),
         sleepAdapter = prefs.getBoolean("sleepAdapter", false),
         speak = prefs.getString("speak", "off") ?: "off",
+        assistant = prefs.getBoolean("assistant", false),
+        assistantName = prefs.getString("assistantName", null)?.takeIf { it.isNotBlank() } ?: Assistant.DEFAULT_NAME,
+        assistantAliases = prefs.getString("assistantAliases", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty(),
     )
 }

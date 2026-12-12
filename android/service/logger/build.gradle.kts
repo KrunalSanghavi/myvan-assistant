@@ -19,6 +19,7 @@ dependencies {
     api(project(":core:domain"))
     implementation(project(":core:obd"))
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.vosk.android)
 
     testImplementation(project(":core:testing"))
     testImplementation(libs.kotlin.test)
