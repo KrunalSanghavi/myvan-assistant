@@ -61,6 +61,7 @@ dependencies {
     implementation(project(":service:logger"))
     implementation(project(":feature:home"))
     implementation(project(":feature:drives"))
+    implementation(project(":feature:settings"))
     implementation(libs.kotlinx.coroutines.android)
 
     implementation(platform(libs.androidx.compose.bom))

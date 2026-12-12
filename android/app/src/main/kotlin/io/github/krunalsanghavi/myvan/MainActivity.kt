@@ -1,41 +1,55 @@
 package io.github.krunalsanghavi.myvan
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.krunalsanghavi.myvan.core.bluetooth.AdapterPairing
-import io.github.krunalsanghavi.myvan.core.data.PairedAdapter
+import io.github.krunalsanghavi.myvan.core.domain.BtDevice
 import io.github.krunalsanghavi.myvan.feature.drives.DrivesScreen
 import io.github.krunalsanghavi.myvan.feature.drives.DrivesViewModel
 import io.github.krunalsanghavi.myvan.feature.home.HomeActions
 import io.github.krunalsanghavi.myvan.feature.home.HomeScreen
 import io.github.krunalsanghavi.myvan.feature.home.HomeViewModel
+import io.github.krunalsanghavi.myvan.feature.settings.SettingsActions
+import io.github.krunalsanghavi.myvan.feature.settings.SettingsScreen
+import io.github.krunalsanghavi.myvan.feature.settings.SettingsViewModel
 import io.github.krunalsanghavi.myvan.service.logger.LoggerController
 import kotlinx.coroutines.flow.map
 
@@ -45,36 +59,58 @@ class MainActivity : ComponentActivity() {
     // Android's own pairing dialog: it scans, so the app needs no scanning or location permission.
     private val pairing = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
 
+    private var afterPermissions: () -> Unit = {}
+
     // Nearby devices (to reach the adapter) and notifications (to show that recording is on).
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted[Manifest.permission.BLUETOOTH_CONNECT] == true) LoggerController.start(demo = false)
+        if (granted[Manifest.permission.BLUETOOTH_CONNECT] != false) afterPermissions()
         else Toast.makeText(this, "MyVan needs Nearby devices to reach the adapter.", Toast.LENGTH_LONG).show()
     }
 
-    private fun startRecording() {
+    /** Asks once for what recording needs, then does [then]. */
+    private fun withPermissions(then: () -> Unit) {
         val needed = listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS)
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (needed.isEmpty()) LoggerController.start(demo = false) else permissions.launch(needed.toTypedArray())
+        if (needed.isEmpty()) then() else { afterPermissions = then; permissions.launch(needed.toTypedArray()) }
     }
 
     private fun pickAdapter() {
         AdapterPairing.pick(
             this, mainExecutor,
             launch = { pairing.launch(IntentSenderRequest.Builder(it).build()) },
-            onPicked = { graph.settings.setAdapter(PairedAdapter(it.address, it.name)) },
+            onPicked = { p ->
+                graph.settings.update { it.copy(adapter = BtDevice(p.address, p.name)) }
+                graph.applyTriggers()
+            },
             onFailed = { Toast.makeText(this, it, Toast.LENGTH_LONG).show() },
         )
+    }
+
+    private fun setAuto(change: (io.github.krunalsanghavi.myvan.core.domain.DeviceConfig) -> io.github.krunalsanghavi.myvan.core.domain.DeviceConfig) {
+        graph.settings.update(change)
+        graph.applyTriggers()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val g = graph
-        val actions = HomeActions(
+        val home = HomeActions(
             pickAdapter = ::pickAdapter,
-            start = ::startRecording,
+            start = { withPermissions { LoggerController.start(demo = false) } },
             tryDemo = { LoggerController.start(demo = true) },
             stop = { LoggerController.stop() },
+        )
+        var headUnits by mutableStateOf<List<AdapterPairing.Picked>?>(null)
+        val settings = SettingsActions(
+            changeAdapter = ::pickAdapter,
+            pickHeadUnit = { withPermissions { headUnits = AdapterPairing.pairedDevices(this) } },
+            setAutoStart = { on -> if (on) withPermissions { setAuto { it.copy(autoStart = true) } } else setAuto { it.copy(autoStart = false) } },
+            setStartOnCharge = { on -> setAuto { it.copy(startOnCharge = on) } },
+            setSleepAdapter = { on -> setAuto { it.copy(sleepAdapter = on) } },
+            openBatterySettings = {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            },
         )
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
@@ -82,33 +118,62 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     bottomBar = {
                         NavigationBar {
-                            NavigationBarItem(
-                                selected = tab == 0, onClick = { tab = 0 }, label = { Text("Home") },
-                                icon = { Icon(painterResource(R.drawable.ic_tab_home), contentDescription = null) },
-                            )
-                            NavigationBarItem(
-                                selected = tab == 1, onClick = { tab = 1 }, label = { Text("Drives") },
-                                icon = { Icon(painterResource(R.drawable.ic_tab_drives), contentDescription = null) },
-                            )
+                            Tab(tab == 0, "Home", R.drawable.ic_tab_home) { tab = 0 }
+                            Tab(tab == 1, "Drives", R.drawable.ic_tab_drives) { tab = 1 }
+                            Tab(tab == 2, "Settings", R.drawable.ic_tab_settings) { tab = 2 }
                         }
                     },
                 ) { pad ->
                     when (tab) {
                         0 -> {
                             val vm: HomeViewModel = viewModel(factory = viewModelFactory {
-                                initializer { HomeViewModel(LoggerController, g.drives, g.settings.adapter.map { it?.name }) }
+                                initializer { HomeViewModel(LoggerController, g.drives, g.settings.config.map { it.adapter?.name }) }
                             })
                             val state by vm.state.collectAsStateWithLifecycle()
-                            HomeScreen(state, actions, Modifier.padding(pad))
+                            HomeScreen(state, home, Modifier.padding(pad))
                         }
-                        else -> {
+                        1 -> {
                             val vm: DrivesViewModel = viewModel(factory = viewModelFactory { initializer { DrivesViewModel(g.drives) } })
                             val drives by vm.drives.collectAsStateWithLifecycle()
                             DrivesScreen(drives, Modifier.padding(pad))
                         }
+                        else -> {
+                            val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(g.settings) } })
+                            val config by vm.config.collectAsStateWithLifecycle()
+                            SettingsScreen(config, settings, Modifier.padding(pad))
+                        }
                     }
+                }
+                headUnits?.let { list ->
+                    AlertDialog(
+                        onDismissRequest = { headUnits = null },
+                        title = { Text("The van's Bluetooth") },
+                        text = {
+                            Column {
+                                if (list.isEmpty()) Text("This phone isn't paired with anything yet. Pair it with the van (HandsFreeLink) in the van's phone settings, then try again.")
+                                for (d in list) {
+                                    Text(
+                                        d.name,
+                                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                                            setAuto { it.copy(headUnit = BtDevice(d.address, d.name)) }
+                                            headUnits = null
+                                        }.padding(vertical = 12.dp),
+                                    )
+                                }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = { headUnits = null }) { Text("Cancel") } },
+                    )
                 }
             }
         }
     }
+}
+
+@androidx.compose.runtime.Composable
+private fun androidx.compose.foundation.layout.RowScope.Tab(selected: Boolean, label: String, icon: Int, onClick: () -> Unit) {
+    NavigationBarItem(
+        selected = selected, onClick = onClick, label = { Text(label) },
+        icon = { Icon(painterResource(icon), contentDescription = null) },
+    )
 }

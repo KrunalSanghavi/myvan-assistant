@@ -3,6 +3,8 @@
      the adapter is picked in Android's own companion pairing dialog, which does the scan. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- PR 3: be woken when the paired adapter appears (auto-start, section 3). -->
+    <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <uses-feature android:name="android.software.companion_device_setup" android:required="true" />
 </manifest>

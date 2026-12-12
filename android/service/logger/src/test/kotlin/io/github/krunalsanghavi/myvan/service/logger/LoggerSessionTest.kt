@@ -6,6 +6,8 @@ import io.github.krunalsanghavi.myvan.core.domain.DriveRepository
 import io.github.krunalsanghavi.myvan.core.domain.SessionStatus
 import io.github.krunalsanghavi.myvan.core.model.DriveSummary
 import io.github.krunalsanghavi.myvan.core.obd.ByteTransport
+import io.github.krunalsanghavi.myvan.core.testing.Fault
+import io.github.krunalsanghavi.myvan.core.testing.FaultScript
 import io.github.krunalsanghavi.myvan.core.testing.FakeVanTransport
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -88,5 +90,31 @@ class LoggerSessionTest {
         assertEquals(1, drives.saved.size)
         assertTrue(drives.saved[0].dur in 170..181, "ended when last seen, not when given up: ${drives.saved[0].dur}")
         assertNull(cps.cp)
+    }
+
+    // PR 3, section 3: a trigger fired but the van isn't really on (the adapter answers, the van doesn't).
+    @Test
+    fun anAutoStartWithTheVanOffEndsWithinAboutAMinute() = runTest {
+        val s = LoggerSession(
+            { FakeVanTransport(backgroundScope, { testScheduler.currentTime }, faults = FaultScript { _, c -> if (c == "0100") Fault.Reply("UNABLE TO CONNECT") else Fault.None }) },
+            Drives(), Checkpoints(), { testScheduler.currentTime }, autoStarted = true,
+        )
+        val run = backgroundScope.async { s.run() }
+        advanceTimeBy(120_000)
+        assertTrue(run.isCompleted, "gave up well before the 5 minutes a manual start waits")
+        assertEquals(EndReason.VAN_OFF, run.await())
+    }
+
+    // PR 3: ATLP only when the owner turned it on, and only after 5 minutes with the engine off.
+    @Test
+    fun theAdapterIsPutToSleepOnlyWhenAskedTo() = runTest {
+        for (sleep in listOf(true, false)) {
+            val van = FakeVanTransport(backgroundScope, { testScheduler.currentTime }, faults = FaultScript { _, c -> if (c == "010C") Fault.Reply("410C0000") else Fault.None })
+            val s = LoggerSession({ van }, Drives(), Checkpoints(), { testScheduler.currentTime }, sleepAdapter = { sleep })
+            val run = backgroundScope.async { s.run() }
+            advanceTimeBy(330_000)
+            assertEquals(EndReason.ENGINE_OFF, run.await())
+            assertEquals(sleep, "ATLP" in van.received, "sleep=$sleep")
+        }
     }
 }
