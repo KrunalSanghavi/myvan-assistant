@@ -2,8 +2,10 @@ package io.github.krunalsanghavi.myvan.core.domain
 
 /**
  * The hands-free assistant ("Leo" unless the owner renames it): which words wake it, and what it says back.
- * It answers from the live readings only, so it works with no network. Nothing here touches the microphone:
- * the logger hands it the words the phone's offline speech-to-text heard.
+ * It answers live questions from the readings itself, with no network. Anything else (maintenance, fuel economy,
+ * codes, or questions it doesn't know) goes to the Garage's Ask: its built-in answers first, then the owner's
+ * AI provider if one is set up. Nothing here touches the microphone: the logger hands it the words the
+ * phone's offline speech-to-text heard.
  */
 object Assistant {
     const val DEFAULT_NAME = "Leo"
@@ -61,7 +63,26 @@ object Assistant {
         data object Listen : Reply
         /** "Stop", "never mind": be quiet. */
         data object Hush : Reply
+        /** Not a live reading: ask the Garage (built-in answers, then the owner's AI provider). */
+        data class Ask(val question: String) : Reply
     }
+
+    /** What the Garage's Ask said: the words, and where they came from ("van", an AI provider, "none" with no AI set up, "error"). */
+    data class GarageAnswer(val text: String, val from: String)
+
+    /** What to say for a Garage answer, or when there was none. */
+    fun garageWords(a: GarageAnswer?): String = when {
+        a == null -> "Sorry, I couldn't get an answer just now. $HELP_SHORT"
+        a.text.isNotBlank() -> a.text
+        a.from == "none" -> "I don't know that one. To answer questions like that, add an AI provider in the Garage, under Tools."
+        else -> "Sorry, I couldn't get an answer just now. $HELP_SHORT"
+    }
+
+    // Questions about the past, the plan or the meaning of something: the Garage knows these, not the live readings.
+    private val DEEPER = arrayOf(
+        "change", "due", "service", "maintenance", "economy", "mpg", "mileage", "spent", "spend", "cost", "costs",
+        "history", "average", "replace", "recall", "recalls", "mean", "means", "why", "should i", "misfire",
+    )
 
     private fun has(q: String, vararg words: String) = words.any { w -> Regex("\\b${Regex.escape(w)}\\b").containsMatchIn(q) }
 
@@ -72,6 +93,7 @@ object Assistant {
         if (has(q, "stop", "never mind", "nevermind", "cancel", "quiet", "shut up", "go to sleep")) return Reply.Hush
         if (has(q, "thank you", "thanks")) return Reply.Say("You're welcome.")
         if (has(q, "help", "what can you do", "what can i ask")) return Reply.Say(HELP)
+        if (has(q, *DEEPER)) return Reply.Ask(q)
         val v = s.values
         val live = s.status is SessionStatus.Recording || s.status is SessionStatus.WaitingForEngine
         fun reading(key: String, words: (Double) -> String, missing: String): Reply.Say =
@@ -94,7 +116,7 @@ object Assistant {
             )
             has(q, "warning", "warnings", "alert", "alerts", "problem", "problems", "wrong", "okay", "ok", "status", "check", "how's the van", "how is the van", "doing", "codes", "light") ->
                 Reply.Say(if (!live) NOT_CONNECTED else alertsWords(s.alerts))
-            else -> Reply.Say("Sorry, I can't answer that while driving. $HELP_SHORT")
+            else -> Reply.Ask(q)
         }
     }
 
@@ -117,5 +139,5 @@ object Assistant {
 
     private const val NOT_CONNECTED = "I'm not connected to the van right now."
     private const val HELP_SHORT = "Ask me about coolant, battery, speed, engine speed, fuel, warnings or how long you've been driving."
-    private const val HELP = "$HELP_SHORT For more, use Ask in the Garage when you're parked."
+    private const val HELP = "$HELP_SHORT I can also answer maintenance, fuel economy and code questions, like the Garage's Ask."
 }

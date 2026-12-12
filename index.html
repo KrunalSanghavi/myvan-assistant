@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-SJQhOTi2u+uz89KB3gz0qN/yKCbPXhOMATWBg8rtWMQ='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://vpic.nhtsa.dot.gov https://api.nhtsa.gov https://www.googleapis.com https://oauth2.googleapis.com https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://api.x.ai; manifest-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-4vWdonv2n/wIcXfWnUZfLGqqfdrGFwb74Sepj5VZlks='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://vpic.nhtsa.dot.gov https://api.nhtsa.gov https://www.googleapis.com https://oauth2.googleapis.com https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://api.x.ai; manifest-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MyVan Assistant</title>
 <meta name="description" content="Live OBD-II health monitor and troubleshooting for a 2018 Honda Odyssey">
@@ -1057,6 +1057,8 @@ if (NATIVE) {
       while (sheets.length) closeSheet(true);
       history.replaceState({ v: m.v, d: 0, sheet: 0 }, "");
       show(m.v, true);
+    } else if (m.t === "ask") {
+      askForApp(m.q, m.id);
     } else if (m.t === "heard" && nativeRec) {
       // The phone's own speech-to-text answered: the words, or why there are none.
       const r = nativeRec; nativeRec = null;
@@ -3757,6 +3759,18 @@ async function ask(q, voiced) {
     askKeep(); return;
   }
   askAi(q, false, voiced);
+}
+// The app's hands-free assistant asks here what the live readings can't answer. It gets the words to say:
+// a built-in answer from the van's own data first, then the owner's AI provider (only with their key, as in Ask).
+async function askForApp(q, id) {
+  const reply = (text, from) => nativeSend({ t: "answer", id, text: text ? spokenText(plainSpeech(text)).slice(0, 1500) : "", from });
+  q = String(q || "").trim().slice(0, 500);
+  if (!q) return reply("", "none");
+  const b = askBuiltIn(q);
+  if (b) return reply(b.title + ". " + b.lines.join(" "), "van");
+  if (!(state.mode === "demo" || aiKey())) return reply("", "none");
+  try { const a = await aiAsk(q, false, null, { hist: [], signal: AbortSignal.timeout(30000) }); reply(a.text, a.who); }
+  catch { reply("", "error"); }
 }
 async function askAi(q, keepBuiltIn, voiced) {
   const out = $("#askOut"), p = AI[aiProv()], slot = document.createElement("div");

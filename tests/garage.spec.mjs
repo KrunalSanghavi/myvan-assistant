@@ -115,6 +115,21 @@ test("listens and speaks through the phone, not the WebView", async ({ page }) =
   expect(await page.evaluate(() => window.__sent.some(m => m.t === "hush"))).toBe(true);
 });
 
+test("answers the app's hands-free assistant from the van's data", async ({ page }) => {
+  await fakeApp(page, { connected: false });
+  await page.goto("index.html");
+  const answer = id => page.evaluate(id => (window.__sent.find(m => m.t === "answer" && m.id === id) || null), id);
+  await page.evaluate(() => window.__app.reply({ t: "ask", id: 1, q: "What maintenance is due?" }));
+  await expect.poll(() => answer(1)).not.toBeNull();
+  const a = await answer(1);
+  expect(a.from).toBe("van");
+  expect(a.text.length).toBeGreaterThan(10);
+  expect(a.text).not.toMatch(/\*\*|<[a-z]/);   // plain words to speak, no markdown or HTML
+  // No built-in answer and no AI key: the app is told, so it can say how to add one. Nothing is sent anywhere.
+  await page.evaluate(() => window.__app.reply({ t: "ask", id: 2, q: "Tell me a story about otters" }));
+  await expect.poll(() => answer(2)).toMatchObject({ text: "", from: "none" });
+});
+
 test("shares the phone's drives, and passes changes back to the phone", async ({ page }) => {
   const t = Date.now() - 3600e3;
   await fakeApp(page, { connected: false, drives: [{ t, dur: 900, km: 12.5, fuelL: 1.1, maxRpm: 3100, maxEct: 92, avgSpeed: 50, idleSec: 60 }] });

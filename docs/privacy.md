@@ -17,7 +17,7 @@ This page covers the web app (the installable page) and the Android app for the 
 | Recall check | NHTSA (`vpic.nhtsa.dot.gov`, `api.nhtsa.gov`) | You tap **Check recalls** | Only the VIN |
 | Cloud sync | Your own Google Drive (`www.googleapis.com`), in a hidden folder only MyVan can open | Only after you sign in with Google | Your drives, service records, maintenance, notes and car profiles. With a sync passphrase, it is scrambled first, so Google stores only unreadable data. |
 | Sign-out | Google (`oauth2.googleapis.com`) | You tap **Sign out** | The sign-in token, so Google forgets it |
-| AI answers | The provider you picked: Gemini, Claude, ChatGPT or Grok | You ask a question the app can't answer itself, with your own key | Your question and a summary of the van's health and recent drives. **Never the VIN.** |
+| AI answers | The provider you picked: Gemini, Claude, ChatGPT or Grok | You ask a question the app can't answer itself (typed in Ask, or spoken to the hands-free assistant), with your own key | Your question and a summary of the van's health and recent drives. **Never the VIN.** |
 | Voice input (web app) | Your browser's speech service (on Android Chrome, Google) | Only while the mic button is listening | Your voice |
 
 "Search Google" is a plain link that you tap; the app sends nothing itself.
@@ -29,7 +29,7 @@ This page covers the web app (the installable page) and the Android app for the 
 - **Sign-in:** handled by Google Play services. The app stores no Google password or token.
 - **Your sync passphrase** is encrypted with a key kept in the phone's secure hardware (Android Keystore).
 - **Spoken alerts** use the phone's own voice and need no internet.
-- **The hands-free assistant** ("Leo" unless you rename it) is off until you turn it on. Then it listens only while a drive is being recorded, and the notification says so. Speech is turned into words on the phone itself, by an offline speech model built into the app. No audio or words are saved or sent anywhere. It ignores everything that doesn't start with one of its names.
+- **The hands-free assistant** ("Leo" unless you rename it) is off until you turn it on. Then it listens only while a drive is being recorded, and the notification says so. Speech is turned into words on the phone itself, by an offline speech model built into the app. No audio or words are saved or sent anywhere. It ignores everything that doesn't start with one of its names. Questions about live readings are answered on the phone. Others go to the Garage's Ask: built-in answers from your saved data first, then your AI provider only if you've added your own key (see AI answers above).
 - **The Garage's mic button** opens the phone's own speech-to-text window (on most phones, Google's). Your voice goes to that service only while the window is listening, as in the web app.
 - **The Garage tab** is the same web app, built into the Android app. It talks to the adapter only through the app, and only with the read-only commands the app allows.
 
