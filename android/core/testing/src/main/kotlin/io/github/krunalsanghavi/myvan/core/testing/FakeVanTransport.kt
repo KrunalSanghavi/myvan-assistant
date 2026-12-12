@@ -63,6 +63,9 @@ class FakeVanTransport(
     /** Every command received, in order (without the trailing CR). */
     val received: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
+    /** When each command in [received] arrived, by [clock]. */
+    val receivedAt: MutableList<Long> = Collections.synchronizedList(mutableListOf())
+
     private val pending = StringBuilder()
     private val t0 = clock()
 
@@ -84,6 +87,7 @@ class FakeVanTransport(
     private fun answer(cmd: String) {
         val n = received.size
         received += cmd
+        receivedAt += clock()
         val (text, wait) = when (val f = faults.faultFor(n, cmd)) {
             Fault.None -> emulate(cmd) to latencyMs
             Fault.Silent -> return

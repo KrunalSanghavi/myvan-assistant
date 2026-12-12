@@ -13,10 +13,14 @@ class NotAnElm327(reply: String) : Exception("Not an ELM327 adapter: ${reply.tri
 /** What setup learned about the adapter and the van. */
 data class VanInfo(val elmVersion: String, val protocolNumber: String, val supported: Set<Int>)
 
-/** The connect sequence from index.html: reset, settings, find the protocol, read the supported PIDs. */
-suspend fun AdapterLink.connectVan(): VanInfo {
+/**
+ * The connect sequence from index.html: reset, settings, find the protocol, read the supported PIDs.
+ * [resetPauseMs] is the wait after `ATZ` while the adapter restarts (index.html: 400, or 50 for the demo van).
+ */
+suspend fun AdapterLink.connectVan(resetPauseMs: Long = 400): VanInfo {
     val ver = control(SafeCommand.at(At.RESET), 5_000)
     val elm = Regex("ELM327\\s*v?[\\d.]+", RegexOption.IGNORE_CASE).find(ver)?.value ?: throw NotAnElm327(ver)
+    delay(resetPauseMs)
     for (a in listOf(At.ECHO_OFF, At.LINEFEEDS_OFF, At.SPACES_OFF, At.HEADERS_OFF, At.ADAPTIVE_TIMING)) control(SafeCommand.at(a))
     control(SafeCommand.protocol(0))
     ElmCodec.parse(control(SafeCommand.current(0x00), 12_000))   // throws UnableToConnect
@@ -24,12 +28,20 @@ suspend fun AdapterLink.connectVan(): VanInfo {
     return VanInfo(elm, dpn, readSupported())
 }
 
-/** Port of `readSupported`: the 0100, 0120, … bitmaps, combined across computers that answer. */
+/** Port of `readSupported`: the 0100, 0120, … bitmaps, combined across computers that answer. A range that times out ends the scan. */
 suspend fun AdapterLink.readSupported(): Set<Int> {
     val out = mutableSetOf<Int>()
     for (base in 0x00..0xA0 step 0x20) {
         if (base != 0 && base !in out) break
-        val msgs = try { ElmCodec.parse(control(SafeCommand.current(base), 4_000)) } catch (e: UnableToConnect) { break }
+        val msgs = try {
+            ElmCodec.parse(control(SafeCommand.current(base), 4_000))
+        } catch (e: UnableToConnect) {
+            break
+        } catch (e: ElmTimeout) {
+            break
+        } catch (e: BusFault) {
+            break
+        }
         val ms = msgs.filter { it.bytes.size >= 2 && it.bytes[0] == 0x41 && it.bytes[1] == base }
         if (ms.isEmpty()) break
         for (m in ms) {

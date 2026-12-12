@@ -8,7 +8,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
  * nothing but [SafeCommand]s, so only `:core:obd` decides what the adapter is told.
  */
 interface ByteTransport {
-    /** Bytes from the adapter, in order, as they arrive. Read only by [ElmSession]. */
+    /** Bytes from the adapter, in order, as they arrive. Read only by [ElmSession]. Closed when the connection is gone. */
     val incoming: ReceiveChannel<ByteArray>
 
     suspend fun write(bytes: ByteArray)

@@ -19,7 +19,7 @@ object ElmCodec {
     private val FRAME = Regex("^([0-9A-F]):([0-9A-F]*)$")
     private val HEX = Regex("^[0-9A-F]+$")
     private val PAIR = Regex("[0-9A-F]{2}")
-    private val BUS_FAULT = Regex("CAN ERROR|BUS BUSY|BUFFER FULL|BUS ERROR")
+    private val BUS_FAULT = Regex("""CAN ERROR|BUS BUSY|BUFFER FULL|BUS ERROR|DATA ERROR|RX ERROR|FB ERROR|ERR\d{2}|LV RESET""")
 
     /** @throws UnableToConnect when the adapter says so. */
     fun parse(raw: String): List<ElmMessage> {
