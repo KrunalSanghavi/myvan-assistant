@@ -72,7 +72,7 @@ interface CheckpointDao {
 }
 
 // Schema export and migration tests come with the hardening PR (section B, Reliability).
-@Database(entities = [DriveEntity::class, CheckpointEntity::class, KvEntity::class], version = 2, exportSchema = false)
+@Database(entities = [DriveEntity::class, CheckpointEntity::class, KvEntity::class], version = 2, exportSchema = true)
 abstract class MyVanDatabase : RoomDatabase() {
     abstract fun drives(): DriveDao
     abstract fun checkpoint(): CheckpointDao

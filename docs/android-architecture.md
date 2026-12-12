@@ -200,14 +200,14 @@ Network security config cannot allowlist hosts by itself, which is why the inter
 **If published on Play later**
 - Foreground service: declare `connectedDevice` with the justification "continuous, user-visible connection to the owner's Bluetooth OBD adapter", plus a short demo video.
 - Data safety form: nothing collected by the developer. User-initiated transfers declared: VIN to NHTSA, health facts to the owner's chosen AI provider, sync to the owner's own Drive. Encrypted in transit.
-- A privacy policy page is required: `docs/privacy.md`. Worth writing anyway.
+- A privacy policy page is required: `docs/privacy.md`. Worth writing anyway. **Done in PR 6.**
 - No location, foreground or background. No battery-exemption permission. The wake lock is held only while the engine runs, to stay inside Play's wake-lock vitals.
 
 **Reliability**
 - The drive recorder is one state machine (Idle, Connecting, Van-off check, Recording, Engine-off grace, Sleeping), testable with virtual time.
 - On process start, a checkpoint younger than 5 minutes resumes; an older one is saved as a partial drive.
 - Room schemas are exported and migrations are tested.
-- A soak test injects drops, garbage bytes and a kill between checkpoints.
+- A soak test injects drops, garbage bytes and a kill between checkpoints. **Done in PR 6** (`LoggerSessionTest`, virtual time). PR 6 also checks speed and coolant during long Garage leases, adds the Gradle wrapper (jar checked against Gradle's published checksum) and commits the Room schema, so later database changes need a migration.
 - Home shows "Last drive recorded: yes/no", so silent failure is visible.
 
 ## C. UI
