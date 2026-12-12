@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-TiHjlCAAenkwx2b0H/y4nxSWm4JMuxerrMTGBS1T6xc='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://vpic.nhtsa.dot.gov https://api.nhtsa.gov https://www.googleapis.com https://oauth2.googleapis.com https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://api.x.ai; manifest-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-xwlNcB84BkpCSje4o8mHI35WIig2KLw3a3olxLn4gX0='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://vpic.nhtsa.dot.gov https://api.nhtsa.gov https://www.googleapis.com https://oauth2.googleapis.com https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://api.x.ai; manifest-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MyVan Assistant</title>
 <meta name="description" content="Live OBD-II health monitor and troubleshooting for a 2018 Honda Odyssey">
@@ -339,6 +339,10 @@ textarea{width:100%;min-height:96px;border:1px solid var(--line);border-radius:1
 .hero .hero-ico{display:none}
 .hero .t{display:flex;flex-direction:column;gap:4px}
 .hero > .btn{align-self:flex-start}
+/* Inside the MyVan Android app (#85): the app records drives, clears nothing and syncs by itself. */
+.nativeOnly { display: none; }
+.native .nativeOnly { display: block; }
+.native #driveRow, .native #clearBtn, .native #syncGroup .panel { display: none !important; }
 </style>
 </head>
 <body>
@@ -476,7 +480,8 @@ textarea{width:100%;min-height:96px;border:1px solid var(--line);border-radius:1
     </div>
     <div class="group"><span class="label">AI answers</span>
       <div class="panel stack" style="gap:10px" id="aiSet"></div></div>
-    <div class="group"><span class="label">Cloud sync</span>
+    <div class="group" id="syncGroup"><span class="label">Cloud sync</span>
+      <p class="muted nativeOnly" style="font-size:.88rem">On the van phone, cloud sync is in MyVan's Settings.</p>
       <div class="panel stack" style="gap:10px">
         <div class="stack" id="syncOut" style="gap:10px"></div>
         <p class="muted" style="font-size:.82rem">Keeps drive history, maintenance, the service log and code notes the same on your phone and laptop, through your own Google Drive. The copy goes into a hidden folder that only MyVan can open; it doesn't show up in your Drive. Units, appearance and other display settings stay separate on each device.</p>
@@ -1013,6 +1018,37 @@ async function serialTransport(baud, known) {
   return t;
 }
 
+/* ---------- inside the MyVan Android app (#85): the parked-only Garage ---------- */
+// The app gives this page a message channel (myvanNative) and answers for the adapter. Every request passes the
+// app's read-only allowlist, and setup commands are answered by the app, so this page never resets the adapter.
+// The phone's saved data is shared both ways. In a browser, NATIVE is null and nothing here runs.
+const NATIVE = (() => { try { const n = window.myvanNative; return n && typeof n.postMessage === "function" ? n : null; } catch { return null; } })();
+const nativeLink = { t: null, connected: false };
+const nativeSend = m => { try { NATIVE.postMessage(JSON.stringify(m)); } catch {} };
+function nativeTransport() {
+  const t = { name: "the van phone", onData: null, onClose: null };
+  t.write = s => nativeSend({ t: "tx", s });
+  t.close = () => { if (nativeLink.t === t) nativeLink.t = null; nativeSend({ t: "release" }); };
+  return nativeLink.t = t;
+}
+if (NATIVE) {
+  document.documentElement.classList.add("native");
+  NATIVE.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.t === "rx") { const t = nativeLink.t; if (t && t.onData) t.onData(String(m.s)); }
+    else if (m.t === "data" && m.d && typeof m.d === "object") {
+      // The phone's saved data (drives, service records, notes) replaces this page's copy of the same keys.
+      try { for (const [k, v] of Object.entries(m.d)) if (typeof v === "string") localStorage.setItem(KEY_PREFIX + k, v); } catch {}
+      refreshAfterData();
+    } else if (m.t === "state") {
+      nativeLink.connected = !!m.connected;
+      if (!m.connected && nativeLink.t && nativeLink.t.onClose) nativeLink.t.onClose();
+      else if (m.connected && !state.conn && !connectBusy) connect("native");
+      else if (!state.conn) renderConnect();
+    }
+  };
+}
+
 /* ---------- connection flow ---------- */
 const inFrame = (() => { try { return window.self !== window.top; } catch { return true; } })();
 let connectMsg = "", connectBusy = false, connHelp = false;
@@ -1050,6 +1086,7 @@ async function connect(kind, opt = {}) {
   let t;
   try {
     if (kind === "demo") { t = demoTransport(); demoDrives = seedDemoDrives(); state.m06 = null; }   // the demo reads its own self-tests
+    else if (kind === "native") { if (!NATIVE || !nativeLink.connected) throw new Error("NOAPI_NATIVE"); t = nativeTransport(); }
     else if (kind === "ble") {
       if (!navigator.bluetooth) throw new Error("NOAPI_BLE");
       t = await bleTransport(opt.dev || (opt.reconnect ? await knownDevice("ble") : null));
@@ -1061,7 +1098,7 @@ async function connect(kind, opt = {}) {
     connectBusy = false; connectMsg = opt.auto ? "" : friendlyError(e, kind); if (!opt.auto) renderConnect(); return;
   }
   state.mode = kind; state.conn = t; state.elm = new Elm(t);
-  if (kind !== "demo") saveAdapter({ kind, name: t.name, id: t.dev ? t.dev.id : null, baud: kind === "usb" ? Number($("#baud") ? $("#baud").value : 38400) : null });
+  if (kind !== "demo" && kind !== "native") saveAdapter({ kind, name: t.name, id: t.dev ? t.dev.id : null, baud: kind === "usb" ? Number($("#baud") ? $("#baud").value : 38400) : null });
   // Bluetooth that drops on its own gets a few automatic reconnect tries; USB and the demo just disconnect.
   t.onClose = () => { if (kind === "ble" && t.dev && state.conn === t) autoReconnect(t.dev); else disconnect("The adapter disconnected."); };
   try {
@@ -1096,6 +1133,7 @@ function friendlyError(e, kind) {
   if (e && e.name === "NotFoundError") return "No adapter was picked. Make sure the adapter is plugged in and its light is on, then try again.";
   if (m === "NOREACH") return "Couldn't reach the adapter. Check it's plugged in with its light on and the ignition is on, then try again. If it still fails, pick it from the list with Bluetooth LE adapter.";
   if (m === "NOAPI_BLE") return "This browser can't use Bluetooth. Use Chrome on Android, Chrome or Edge on a laptop, or Bluefy on iPhone.";
+  if (m === "NOAPI_NATIVE") return "MyVan isn't connected to the adapter. Start recording on Home, then come back here.";
   if (m === "NOAPI_USB") return "This browser can't use USB serial. Use Chrome or Edge on a laptop.";
   if (e && (e.name === "SecurityError" || /permission|policy|disallowed/i.test(m))) return inFrame
     ? "Bluetooth and USB are blocked while this page is shown inside Claude. Use the saved file instead: open it in Chrome on your laptop, or from an https web address on your phone. The demo works here."
@@ -1472,6 +1510,19 @@ function scheduleRender() { if (!raf) raf = requestAnimationFrame(() => { raf = 
 
 function renderConnect(busy) {
   const box = $("#connectBox");
+  if (NATIVE) {
+    box.innerHTML = `<div class="connect"><div style="display:flex;flex-direction:column;gap:14px">
+      <h2>Van</h2>
+      ${busy ? `<div class="notice" role="status">${esc(busy)}</div>` : ""}
+      ${connectMsg ? `<div class="notice warn" role="alert">${esc(connectMsg)}</div>` : ""}
+      <div class="notice" id="nativeNote">${nativeLink.connected ? "MyVan is connected to the adapter. Reading the van…" : "MyVan isn't connected to the adapter. Start recording on Home, and this page reads the van through it."}</div>
+      <div class="choices">
+        ${nativeLink.connected ? `<button class="choice" data-c="native" ${busy ? "disabled" : ""}><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><div><b>Read the van</b><span>Through MyVan's connection</span></div></button>` : ""}
+        <button class="choice" data-c="demo" ${busy ? "disabled" : ""}><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 5v14l11-7z"/></svg></span><div><b>Try the demo van</b><span>Simulated, to explore</span></div></button>
+      </div></div></div>`;
+    box.querySelectorAll("[data-c]").forEach(b => b.onclick = () => connect(b.dataset.c));
+    return;
+  }
   const last = lastAdapter(), lastKind = last && last.kind === "usb" ? "usb" : "ble";
   const frameNote = inFrame ? `<div class="notice warn">Bluetooth and USB are blocked inside Claude. Open the app in Chrome to connect. The demo works here.</div>` : "";
   const ICO_BLE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>`;
@@ -3756,7 +3807,12 @@ function syncTouch(keys) {
   ss.set("mtimes", m);
 }
 function syncTomb(id) { const t = ss.get("tomb", {}); t[id] = Date.now(); ss.set("tomb", t); }
-store.onSet = k => { if (!syncApplying && syncable(k)) { syncTouch([k]); syncSoon(); } };
+store.onSet = k => {
+  if (syncApplying || !syncable(k)) return;
+  // Inside the Android app, the phone keeps the data and syncs it; this page passes each change on.
+  if (NATIVE) { nativeSend({ t: "set", k, v: localStorage.getItem(KEY_PREFIX + k) }); return; }
+  syncTouch([k]); syncSoon();
+};
 
 // Merge two copies: drives and service records are combined; for everything else the newer change wins.
 const unionBy = (win, lose, key) => { const m = new Map(); for (const x of [...(Array.isArray(lose) ? lose : []), ...(Array.isArray(win) ? win : [])]) if (x && key(x) != null) m.set(key(x), x); return [...m.values()]; };
@@ -4130,7 +4186,7 @@ $("#installBtn").onclick = async () => {
   try { await installPrompt.userChoice; } catch {}
   installPrompt = null; $("#installBtn").hidden = true;
 };
-if ("serviceWorker" in navigator && !inFrame && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && !inFrame && !NATIVE && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 
 $("#maintOut").addEventListener("input", e => {
   const id = e.target.id; if (!id || !id.startsWith("m-")) return;
@@ -4177,7 +4233,7 @@ $("#appVer").textContent = APP_VERSION;
 applyEngine(); renderProfiles();
 state.m06 = savedSelfTests();
 renderConnect(); renderVehicle(); renderChecks(); renderMaint(); renderHealth(); renderRecalls(); renderSync();
-if (authRedirected) afterSignIn(); else syncNow(false);
+if (NATIVE) nativeSend({ t: "hello" }); else if (authRedirected) afterSignIn(); else syncNow(false);
 </script>
 </body>
 </html>

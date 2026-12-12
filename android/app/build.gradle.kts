@@ -60,6 +60,8 @@ dependencies {
     implementation(project(":core:bluetooth"))
     implementation(project(":service:logger"))
     implementation(project(":core:sync"))
+    implementation(libs.androidx.webkit)
+    implementation(libs.kotlinx.serialization.json)
     implementation(project(":feature:home"))
     implementation(project(":feature:drives"))
     implementation(project(":feature:settings"))
@@ -71,4 +73,32 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
+}
+
+/**
+ * The Garage (section 5) is the web app itself: index.html and what it loads are copied from the repository
+ * root into the APK's assets at build time, so the two can never drift apart.
+ */
+abstract class CopyGarage : DefaultTask() {
+    @get:InputFiles abstract val sources: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = outputDir.get().asFile.resolve("garage")
+        out.deleteRecursively()
+        out.mkdirs()
+        for (f in sources.files) {
+            if (f.isDirectory) f.copyRecursively(out.resolve(f.name), overwrite = true) else f.copyTo(out.resolve(f.name), overwrite = true)
+        }
+    }
+}
+
+val copyGarage = tasks.register<CopyGarage>("copyGarage") {
+    val web = rootProject.layout.projectDirectory.dir("..")
+    sources.from(web.file("index.html"), web.file("manifest.json"), web.file("icon-192.png"), web.file("icon-512.png"), web.dir("fonts"))
+}
+
+androidComponents {
+    onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(copyGarage, CopyGarage::outputDir) }
 }
