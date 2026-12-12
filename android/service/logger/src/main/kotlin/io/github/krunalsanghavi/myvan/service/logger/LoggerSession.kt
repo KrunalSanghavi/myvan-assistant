@@ -80,6 +80,8 @@ class LoggerSession(
     /** Set when the van answered on the current connection; a later drop starts a fresh 5 minutes. */
     private var reachedVan = false
     private var everReachedVan = false
+    /** The last reason the link failed, shown while reconnecting. */
+    private var problem: String? = null
 
     suspend fun run(): EndReason {
         if (persist) tracker.pending = checkpoints.load()
@@ -87,12 +89,13 @@ class LoggerSession(
         var lostSince: Long? = null
         try {
             while (true) {
-                if (attempt > 0) setStatus(SessionStatus.Reconnecting(lostSince ?: clock()))
+                if (attempt > 0) setStatus(SessionStatus.Reconnecting(lostSince ?: clock(), problem))
                 val transport = try {
                     connect(attempt)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    problem = e.message ?: "Couldn't reach the adapter."
                     null
                 }
                 if (transport != null) {
@@ -111,7 +114,7 @@ class LoggerSession(
                     flush()
                     return EndReason.LOST
                 }
-                setStatus(SessionStatus.Reconnecting(since))
+                setStatus(SessionStatus.Reconnecting(since, problem))
                 delay(retryDelaysMs[minOf(attempt, retryDelaysMs.lastIndex)])
                 attempt++
             }
@@ -170,6 +173,7 @@ class LoggerSession(
                 if (tracker.engineRunning) engineOffSince = null
                 else if (now - (engineOffSince ?: now.also { engineOffSince = it }) > engineOffLimitMs) throw EngineOff()
             }
+            problem = if (transport.incoming.isClosedForReceive) "The adapter disconnected." else "The van stopped answering."
             null   // the link stopped (timeouts, bus errors or a dropped connection)
         } catch (e: EngineOff) {
             if (sleepAdapter()) runCatching { link.control(SafeCommand.at(SafeCommand.At.LOW_POWER)) }
@@ -179,6 +183,12 @@ class LoggerSession(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            problem = when {
+                transport.incoming.isClosedForReceive -> "The adapter disconnected."
+                !reachedVan && e.message != null -> "The adapter answered, but the van didn't (${e.message}). Is the ignition on?"
+                e.message != null -> e.message
+                else -> "The van didn't answer. Is the ignition on?"
+            }
             null   // the van didn't answer (ignition off) or the link failed: try again
         } finally {
             withContext(NonCancellable) {

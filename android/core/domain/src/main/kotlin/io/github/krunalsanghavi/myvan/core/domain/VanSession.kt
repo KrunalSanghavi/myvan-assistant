@@ -10,8 +10,8 @@ sealed interface SessionStatus {
     /** Connected; no drive yet (engine off). */
     data object WaitingForEngine : SessionStatus
     data class Recording(val since: Long, val gapSec: Double) : SessionStatus
-    /** The connection dropped; trying again. The drive stays open for up to 5 minutes. */
-    data class Reconnecting(val since: Long) : SessionStatus
+    /** The connection dropped; trying again. The drive stays open for up to 5 minutes. [why]: the last problem, in plain words. */
+    data class Reconnecting(val since: Long, val why: String? = null) : SessionStatus
 }
 
 data class SessionState(

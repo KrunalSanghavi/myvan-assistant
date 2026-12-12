@@ -206,7 +206,7 @@ class LoggerService : Service() {
             SessionStatus.WaitingForEngine -> "Connected. Recording starts when the engine runs."
             is SessionStatus.Recording -> "Recording this drive · ${Format.duration((now - st.since) / 1000.0)}" +
                 if (st.gapSec >= 1) " · ${Format.duration(st.gapSec)} missed" else ""
-            is SessionStatus.Reconnecting -> "Lost the adapter. Reconnecting…"
+            is SessionStatus.Reconnecting -> "Lost the adapter. Reconnecting…" + (st.why?.let { " ($it)" } ?: "")
         }
     }
 }
