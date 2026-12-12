@@ -2,6 +2,7 @@ package io.github.krunalsanghavi.myvan.service.logger
 
 import android.Manifest
 import android.content.Context
+import io.github.krunalsanghavi.myvan.core.domain.Assistant
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
@@ -33,6 +34,9 @@ interface LoggerDeps {
 
     /** Opens a transport. [scope] lives as long as the session; [attempt] counts reconnects. */
     suspend fun connect(scope: CoroutineScope, attempt: Int, demo: Boolean): ByteTransport
+
+    /** The Garage's Ask, for the hands-free assistant: null when it can't be reached. */
+    suspend fun askGarage(question: String): Assistant.GarageAnswer? = null
 }
 
 /**
@@ -52,6 +56,8 @@ object LoggerController : VanSession {
 
     /** This phone's settings, once the app has started. */
     internal val config: DeviceConfig? get() = if (::deps.isInitialized) deps.config.value else null
+
+    internal suspend fun askGarage(question: String): Assistant.GarageAnswer? = if (::deps.isInitialized) deps.askGarage(question) else null
 
     fun init(context: Context, deps: LoggerDeps) {
         app = context.applicationContext

@@ -7,6 +7,12 @@ import io.github.krunalsanghavi.myvan.core.domain.Assistant
 import io.github.krunalsanghavi.myvan.core.domain.DeviceConfig
 import io.github.krunalsanghavi.myvan.core.domain.SessionState
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.vosk.Model
 import org.vosk.Recognizer
 import org.vosk.android.RecognitionListener
@@ -74,14 +80,19 @@ class LeoEar(context: Context, private val onHeard: (String) -> Unit, private va
 /**
  * The hands-free assistant during a drive: hears its name (or an alias), answers from the live readings
  * ([Assistant]) with the phone's voice, and ignores everything else. It doesn't listen to itself: what it
- * hears while it is speaking is dropped.
+ * hears while it is speaking is dropped. Questions that aren't about live readings go to [ask]: the Garage's
+ * Ask (built-in answers, then the owner's AI provider).
  */
 class Leo(
     context: Context,
     private val config: () -> DeviceConfig?,
     private val state: () -> SessionState,
     private val onProblem: (String) -> Unit = {},
+    private val ask: suspend (String) -> Assistant.GarageAnswer? = { null },
 ) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var asking = 0
+    private var hold: Runnable? = null
     private val voice = AlertVoice(context)
     private val ear = LeoEar(context, ::heard, onProblem)
     private val main = Handler(Looper.getMainLooper())
@@ -97,6 +108,7 @@ class Leo(
         ear.stop()
         voice.shutdown()
         main.removeCallbacksAndMessages(null)
+        scope.cancel()
     }
 
     private fun heard(text: String) {
@@ -111,10 +123,26 @@ class Leo(
             else -> return
         }
         awaitingUntil = 0
+        asking++   // a new question replaces one still waiting for the Garage
+        hold?.let(main::removeCallbacks)
         when (val r = Assistant.answer(question, state(), now, c.assistantName)) {
             Assistant.Reply.Listen -> { say("Yes?"); awaitingUntil = quietUntil + 8_000 }
             Assistant.Reply.Hush -> voice.hush()
             is Assistant.Reply.Say -> say(r.text)
+            is Assistant.Reply.Ask -> deeper(r.question)
+        }
+    }
+
+    // The Garage answers from saved data at once; an AI provider can take a few seconds, so say so.
+    private fun deeper(question: String) {
+        val token = asking
+        val wait = Runnable { if (asking == token) say("One moment.") }
+        hold = wait
+        main.postDelayed(wait, 2_500)
+        scope.launch {
+            val a = withTimeoutOrNull(40_000) { ask(question) }
+            main.removeCallbacks(wait)
+            if (asking == token && running) say(Assistant.garageWords(a))
         }
     }
 

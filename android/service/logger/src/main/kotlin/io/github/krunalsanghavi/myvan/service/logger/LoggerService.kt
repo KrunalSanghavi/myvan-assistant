@@ -122,7 +122,10 @@ class LoggerService : Service() {
         val want = wantsLeo() && !leoBlocked && !LoggerController.state.value.demo
         val l = leo
         if (want && l == null) {
-            leo = Leo(this@LoggerService, config = { LoggerController.config }, state = { LoggerController.state.value }).also { it.start() }
+            leo = Leo(
+                this@LoggerService, config = { LoggerController.config }, state = { LoggerController.state.value },
+                ask = { LoggerController.askGarage(it) },
+            ).also { it.start() }
         } else if (!want && l != null) {
             l.stop(); leo = null
         }

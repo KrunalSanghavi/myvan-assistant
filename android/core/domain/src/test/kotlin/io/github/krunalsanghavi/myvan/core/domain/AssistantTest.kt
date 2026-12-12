@@ -63,10 +63,31 @@ class AssistantTest {
     }
 
     @Test
+    fun deeperQuestionsGoToTheGaragesAsk() {
+        val s = driving(mapOf("oil" to 95.0, "fuel" to 40.0, "ect" to 90.0))
+        for (q in listOf("When is my oil change due?", "How's my fuel economy?", "What have I spent on maintenance?",
+            "What does P0171 mean?", "Why is the engine misfiring?", "Any recalls?")) {
+            assertTrue(Assistant.answer(q, s, now) is Assistant.Reply.Ask, q)
+        }
+        // Without a connection too: the Garage answers from saved data.
+        assertTrue(Assistant.answer("when is the next service due", SessionState(), now) is Assistant.Reply.Ask)
+        // Live questions stay live.
+        assertEquals("Fuel is about 40 percent.", say("how much gas is left", s))
+    }
+
+    @Test
+    fun theGaragesAnswerIsSaidOrExplained() {
+        assertEquals("Oil change due in 800 miles.", Assistant.garageWords(Assistant.GarageAnswer("Oil change due in 800 miles.", "van")))
+        assertTrue(Assistant.garageWords(Assistant.GarageAnswer("", "none")).contains("add an AI provider"))
+        assertTrue(Assistant.garageWords(null).startsWith("Sorry, I couldn't get an answer"))
+        assertTrue(Assistant.garageWords(Assistant.GarageAnswer("", "error")).startsWith("Sorry"))
+    }
+
+    @Test
     fun itKnowsWhenItCannotAnswer() {
         assertEquals("I'm not connected to the van right now.", say("battery", SessionState()))
         assertEquals("I don't have a coolant reading yet.", say("coolant", driving(emptyMap())))
-        assertTrue(say("what's the meaning of life", driving(emptyMap())).startsWith("Sorry, I can't answer that while driving."))
+        assertEquals(Assistant.Reply.Ask("what's the meaning of life"), Assistant.answer("What's the meaning of life?", driving(emptyMap()), now))
         assertEquals(Assistant.Reply.Listen, Assistant.answer("", driving(emptyMap()), now))
         assertEquals(Assistant.Reply.Hush, Assistant.answer("never mind", driving(emptyMap()), now))
         assertEquals(Assistant.Reply.Hush, Assistant.answer("stop", driving(emptyMap()), now))

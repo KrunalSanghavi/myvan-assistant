@@ -16,6 +16,7 @@ import io.github.krunalsanghavi.myvan.service.logger.LoggerController
 import io.github.krunalsanghavi.myvan.service.logger.LoggerDeps
 import io.github.krunalsanghavi.myvan.core.bluetooth.AdapterPairing
 import io.github.krunalsanghavi.myvan.core.domain.DeviceConfig
+import io.github.krunalsanghavi.myvan.core.domain.Assistant
 import io.github.krunalsanghavi.myvan.service.logger.ChargingJob
 import io.github.krunalsanghavi.myvan.core.sync.GarageData
 import io.github.krunalsanghavi.myvan.core.sync.SyncController
@@ -31,6 +32,10 @@ class AppGraph(private val context: Context) : LoggerDeps {
     val settings by lazy { DeviceSettings(context) }
     val garageData by lazy { GarageData(db) }
     override val config: StateFlow<DeviceConfig> get() = settings.config
+    private val garageAsk by lazy { GarageAsk(context, garageData) }
+
+    // The hands-free assistant's deeper questions go to the Garage's Ask, run without a screen.
+    override suspend fun askGarage(question: String): Assistant.GarageAnswer? = garageAsk.ask(question)
 
     override suspend fun connect(scope: CoroutineScope, attempt: Int, demo: Boolean): ByteTransport {
         if (demo) return FakeVanTransport(scope, System::currentTimeMillis)
