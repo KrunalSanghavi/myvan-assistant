@@ -97,8 +97,8 @@ jobs:
             android/**/build/reports/
             android/**/build/test-results/
           retention-days: 7
-  # After a merge to main, the debug APK goes on the "android-test" pre-release, so the owner
-  # can install it on a phone from a plain link (Actions artifacts are hard to reach on a phone).
+  # After a merge to main, the APK goes on the "android" release, so the owner can install it on a
+  # phone from a plain link (Actions artifacts are hard to reach on a phone).
   publish:
     needs: build
     if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success'
@@ -113,15 +113,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
+          VERSION: 0.1.${{ github.run_number }}
         run: |
-          mv apk/app-debug.apk apk/myvan-test.apk
+          mv apk/app-debug.apk apk/MyVanAssistant.apk
           built=$(date -u '+%Y-%m-%d %H:%M UTC')
-          notes="Test build of the Android app (#85), built $built from commit ${SHA:0:7}. Not a release.
-          To install: on your phone, tap myvan-test.apk below, then Install. Test builds are signed with one fixed key, so each installs over the last. (Builds before 2026-12-12 used a different key: uninstall one of those once first.)"
-          # Recreated each time, so the page shows this build's date and the tag points at this commit.
-          # The download link (releases/download/android-test/myvan-test.apk) stays the same.
-          gh release delete android-test --cleanup-tag --yes >/dev/null 2>&1 || true
-          gh release create android-test --prerelease --target "$SHA" --title "Android test build" --notes "$notes" apk/myvan-test.apk
+          notes="MyVan Assistant for Android, version $VERSION, built $built from commit ${SHA:0:7} (#85).
+          The same version shows at the bottom of the app's Home screen.
+          To install: on your phone, tap MyVanAssistant.apk below, then Install. Each version installs over the last. (Builds before 2026-12-12 used a different key: uninstall one of those once first.)"
+          # Recreated each time, so the page shows this version and the tag points at this commit.
+          # The download link (releases/download/android/MyVanAssistant.apk) stays the same.
+          # Not marked "latest", so the web app's release stays the repo's latest.
+          gh release delete android-test --cleanup-tag --yes >/dev/null 2>&1 || true   # the old name, before 0.1.67
+          gh release delete android --cleanup-tag --yes >/dev/null 2>&1 || true
+          gh release create android --latest=false --target "$SHA" --title "MyVan Assistant $VERSION (Android)" --notes "$notes" apk/MyVanAssistant.apk
   gate:
     name: Android build
     needs: [changes, build]

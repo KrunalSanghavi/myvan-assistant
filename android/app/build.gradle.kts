@@ -11,7 +11,7 @@ android {
         applicationId = "io.github.krunalsanghavi.myvan"
         minSdk = 33 // Android 13: the dedicated van phone (#85)
         targetSdk = 35
-        // CI numbers each build, so a test build shows which one it is (Settings, and Android's app info).
+        // CI numbers each build, so every build shows which one it is (Settings, and Android's app info).
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
         val sha = System.getenv("GITHUB_SHA")?.take(7)
         versionCode = run ?: 1

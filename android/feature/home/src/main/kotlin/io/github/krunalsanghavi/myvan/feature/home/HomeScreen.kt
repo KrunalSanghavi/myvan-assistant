@@ -70,7 +70,8 @@ class HomeActions(
 )
 
 @Composable
-fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier) {
+/** [version] is the app's version (for example "0.1.66 (99bede9)"), shown at the bottom so the owner can tell which build is installed. */
+fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Modifier, version: String = "") {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) { delay(15_000); now = System.currentTimeMillis() }
@@ -115,6 +116,7 @@ fun HomeScreen(state: HomeUiState, actions: HomeActions, modifier: Modifier = Mo
             "Readings are guidance, not a guarantee. Everything stays on this phone.",
             style = MaterialTheme.typography.bodySmall,
         )
+        if (version.isNotEmpty()) Text("MyVan Assistant $version", style = MaterialTheme.typography.bodySmall)
     }
 }
 
