@@ -36,7 +36,12 @@ class GarageAdapter(
             add(SafeCommand.protocol(n))
             when (n) {
                 6, 8 -> add(SafeCommand.header("7DF"))
-                7, 9 -> add(SafeCommand.header("18DB33F1"))
+                // 29-bit: the ELM takes the priority byte (18) from ATCP, and the rest (DB33F1) from ATSH.
+                // An 8-digit ATSH is ELM v2.1 only, and the allowlist refuses it.
+                7, 9 -> {
+                    add(SafeCommand.at(SafeCommand.At.CAN_PRIORITY_18))
+                    add(SafeCommand.header("DB33F1"))
+                }
             }
         }
     }

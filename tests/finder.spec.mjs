@@ -173,3 +173,17 @@ test("stops by itself on an urgent warning such as overheating", async ({ page }
   await expect(sheet.locator("#fdProg")).toContainText("Stopped: Engine is overheating", { timeout: 15000 });
   expect(await page.evaluate(() => state.hold)).toBe(false);
 });
+
+// A van found on CAN 29-bit (protocol 7) gets the 29-bit OBD header back after a finder run, not 11-bit 7DF.
+test("a 29-bit van gets its own header back after the finder", async ({ page }) => {
+  await connectDemo(page);
+  const after = await page.evaluate(async () => {
+    const dpn = state.dpn; state.dpn = "7";
+    await diagTarget({ bits: 11, tx: 0x7E0 });
+    await diagRestore();
+    const out = [demo.p29, demo.hdr];
+    state.dpn = dpn; await diagRestore();
+    return out;
+  });
+  expect(after).toEqual([true, "DB33F1"]);
+});
