@@ -236,7 +236,7 @@ class MainActivity : ComponentActivity() {
                                 initializer { HomeViewModel(LoggerController, g.drives, g.settings.config.map { it.adapter?.name }) }
                             })
                             val state by vm.state.collectAsStateWithLifecycle()
-                            HomeScreen(state, home, Modifier.padding(pad))
+                            HomeScreen(state, home, Modifier.padding(pad), version = appVersion)
                         }
                         1 -> {
                             val vm: DrivesViewModel = viewModel(factory = viewModelFactory { initializer { DrivesViewModel(g.drives) } })

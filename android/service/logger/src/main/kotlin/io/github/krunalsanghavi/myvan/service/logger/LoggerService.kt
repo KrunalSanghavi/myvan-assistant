@@ -164,7 +164,7 @@ class LoggerService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_recording)
-            .setContentTitle("MyVan")
+            .setContentTitle("MyVan Assistant")
             .setContentText(statusText(s) + if (leo != null) " · $name is listening" else "")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
