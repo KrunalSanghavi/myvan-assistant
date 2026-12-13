@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-4vWdonv2n/wIcXfWnUZfLGqqfdrGFwb74Sepj5VZlks='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://vpic.nhtsa.dot.gov https://api.nhtsa.gov https://www.googleapis.com https://oauth2.googleapis.com https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://api.x.ai; manifest-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-ZVV5kFam8LLREtao0c4xBvpGHR2hiIA9SQ+dA47oKIk='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://vpic.nhtsa.dot.gov https://api.nhtsa.gov https://www.googleapis.com https://oauth2.googleapis.com https://generativelanguage.googleapis.com https://api.anthropic.com https://api.openai.com https://api.x.ai; manifest-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MyVan Assistant</title>
 <meta name="description" content="Live OBD-II health monitor and troubleshooting for a 2018 Honda Odyssey">
@@ -2118,7 +2118,9 @@ async function diagTarget(t) {
 }
 async function diagRestore() {
   diagProto = null;
-  for (const c of ["ATCRA", "ATST32", "ATSP" + (state.dpn || "0"), "ATSH7DF"]) { try { await atCmd(c); } catch {} }
+  // 29-bit vans (protocol 7 or 9) need priority 18 and header DB33F1; 11-bit ones need 7DF.
+  const hdr = ["7", "9"].includes(state.dpn) ? ["ATCP18", "ATSHDB33F1"] : ["ATSH7DF"];
+  for (const c of ["ATCRA", "ATST32", "ATSP" + (state.dpn || "0"), ...hdr]) { try { await atCmd(c); } catch {} }
 }
 async function diagRead(req, ms = 600) {
   if (!FIND_SAFE.test(req)) throw new Error("Blocked: the finder only sends read requests.");

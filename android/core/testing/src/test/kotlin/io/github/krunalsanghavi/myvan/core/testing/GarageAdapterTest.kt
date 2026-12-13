@@ -65,6 +65,32 @@ class GarageAdapterTest {
         assertTrue("ATCRA" in sentAfter && "ATSP6" in sentAfter && "ATSH7DF" in sentAfter, "headers put back: $sentAfter")
     }
 
+    // The owner's adapter reported protocol 7 (CAN 29-bit): the restore once asked for ATSH18DB33F1, which the
+    // allowlist refuses, and connecting failed with "the van didn't answer" (2026-12-12).
+    @Test
+    fun a29BitVanGetsTheShortHeaderAndPriority() = runTest {
+        val van = FakeVanTransport(backgroundScope, { testScheduler.currentTime }, faults = FaultScript { _, c ->
+            when (c) {
+                "ATDPN" -> Fault.Reply("A7")
+                "010D" -> Fault.Reply("410D00")
+                else -> Fault.None
+            }
+        })
+        val link = AdapterLink(van, backgroundScope)
+        val info = link.connectVan(resetPauseMs = 10)
+        assertEquals("7", info.protocolNumber)
+        var moving = false
+        val g = GarageAdapter(link, info, parked = { !moving })
+        g.send("0105")
+        moving = true
+        val before = van.received.size
+        g.send("0105")
+        advanceTimeBy(5_000)
+        val sentAfter = van.received.drop(before)
+        assertTrue("ATSP7" in sentAfter && "ATCP18" in sentAfter && "ATSHDB33F1" in sentAfter, "29-bit headers put back: $sentAfter")
+        assertFalse("ATSH7DF" in sentAfter, "not the 11-bit header: $sentAfter")
+    }
+
     private fun kotlinx.coroutines.test.TestScope.parkedVan(speedHex: () -> String = { "00" }) =
         FakeVanTransport(backgroundScope, { testScheduler.currentTime }, faults = FaultScript { _, c -> if (c == "010D") Fault.Reply("410D" + speedHex()) else Fault.None })
 
